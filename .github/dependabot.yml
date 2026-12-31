@@ -49,6 +49,13 @@ updates:
         versions: [">=2.1"]
       - dependency-name: "dev.chrisbanes.haze:haze-glass"
         versions: [">=2.1"]
+      # okhttp 5.5.1（2026-12-31 预检 run 53009971262）：core 里有两处直接吃 okhttp3
+      # 的类型/internal API —— util/OkGoHelper.java:50 与 core 内嵌副本
+      # okhttp3/dnsoverhttps/DnsOverHttps.java:41，升 5.x 后双双 cannot find symbol，
+      # :core:compileMedia3UniversalReleaseJavaWithJavac 直接红。要升得先重写这两处，
+      # 是一次独立改造，不是可盲升的依赖。4.x 未实测，故上限写在 >=5。
+      - dependency-name: "com.squareup.okhttp3*"
+        versions: [">=5"]
       # coil3 3.7.0 起在编译期硬依赖 compose 1.13（coil-compose 3.7 的 api 依赖就是
       # compose 1.13 的 artifact），在 compose 被钉在 <2026.11 的前提下升它必然版本错配，
       # 等于绕过上面 compose-bom 那条 ignore。2026-12-31 的 gradle-minor-patch 组把

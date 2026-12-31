@@ -20,12 +20,15 @@
 | `org.jetbrains.kotlinx:kotlinx-coroutines-*` | 1.10.x | `<1.11` | 1.11.0 改写 channels 默认方法实现，`ReceiveChannel$DefaultImpls` / `SendChannel$DefaultImpls` / `BuildersKt.runBlocking$default` 消失 | 2026-12-31 本轮（经 ktor 3.6.3 暴露） |
 | `io.ktor:ktor-client-android` | 3.1.0 | `<3.5` | 3.5.4 起要求 coroutines 1.11.0，间接踩上面那条；3.6.3 实测预检 6 missing | 2026-12-31 本轮 |
 | `ujson` (pyramid) | 5.11.0 | `<5.12` | Chaquo（Python 3.10）镜像只收录到 5.11.0；5.12.0 / 5.13.0 均 `ResolutionImpossible`，构建断在 `:pyramid:installUniversalReleasePythonRequirements` | #22 合入后构建立即失败，本轮实测 |
+| `lxml` (pyramid) | 5.3.0 | `<6` | 6.2.1 在 chaquo 索引上没有 android_24_<abi> 的轮子，`constraint lxml==6.2.1` + `no matching distributions available`；:`installUniversalReleasePythonRequirements` 直接红，本机同一道门禁 exit 1 | #21 误合（f14915c0）后 main 连红两轮，回退 a53ae40c |
+| `com.squareup.okhttp3:okhttp` | 3.12.11 | `<5` | 5.5.1 下 core 两处 cannot find symbol：`util/OkGoHelper.java:50` 与 core 内嵌副本 `okhttp3/dnsoverhttps/DnsOverHttps.java:41`；`:core:compileMedia3UniversalReleaseJavaWithJavac` 红。要升得先重写这两处，属独立改造 | 2026-12-31 预检 run 53009971262（#35 已关闭） |
 
 ## 已验证可升（本轮结论）
 
 | 依赖 | 旧 → 新 | 结论 |
 |---|---|---|
 | `com.chaquo.python:gradle` | 17.0.0 → 17.2.0 | 只影响 python 运行时打包，不参与 Java 导出面；预检 PASS |
+| `com.github.bumptech.glide:glide` | 4.16.0 → 5.0.10 | 预检 PASS（dry_run 53009965952，precheck/glide-5.0.10）：钉住的 ui 1.0.8 仍能加载，check_installed_ui 无 missing；#34 已合并 |
 | `org.jetbrains.kotlin:kotlin-gradle-plugin` | 2.4.21 → 2.5.0 | 宿主导出面不变（apis ui:1 / hostApi 1 原样）；预检 PASS；单测 374 例 0 失败；边界测试通过 |
 
 ## 方法：三条判据，缺一不可
