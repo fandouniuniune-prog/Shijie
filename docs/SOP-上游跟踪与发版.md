@@ -1224,6 +1224,33 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 
 结论：「改一处要八个同批重装」不是结构问题，是操作问题——按指纹分账，只有内容真变的那几个才会走新版。
 
+**实测复核（2026-12-31，dry_run 52997308832）**：这次跑完整发布路径但不发版，计划显示
+本体 1.0.53→1.0.55、`changedPlugins` 20 条、`reusedPlugins` 8 条。看上去像「本体一发版插件全跟着动」，
+查下去是**编译链升级**：
+
+- 基线 `sourceCommit` = `363843e2`（v1.0.53 的源码），到 HEAD 之间 `build.gradle` 把
+  Kotlin 2.4.21 → **2.5.0**、Chaquopy 17.0.0 → 17.2.0。Kotlin 编译器换版本会重编所有
+  Kotlin 源，产出字节自然不同。
+- 复用的 8 条全是播放器（java / quickjs / media3 / ijk × 2 ABI），它们的输入是原生库与 C/C++，
+  不受 Kotlin 版本影响，`pluginDecisions` 全部记为
+  `unchanged-inputs-compatible-published-package`。
+- 变了的 20 条是 ui + 全部扩展 + python/node，都是 Kotlin 产物。
+
+**所以"插件版本跟着本体走"不成立**，成立的是「插件版本跟着插件自己的构建产物走」：编译链一动，
+全量重编，全部算变更。上游同理（换 kotlin/compose 同样会全量重出），只是它没有这套分账表，
+靠人手工判断。
+
+一个必须知道的口径差：**只有播放器四类有「输入指纹」复用机制**（`plugin-inputs.py` 的
+`player-inputs-v1`）。ui、扩展、python/node 没有这层，它们要复用只能靠重建产物与已发布包**逐字节相同**
+（`reuse_context` 里 `baseline["plugins"][key]["fingerprint"] == item["fingerprint"]` 这条）。
+换句话说：换一次 Kotlin，这些组件必然全量重发，这是机制决定的，不是有人手滑。
+
+要判断「这次到底该发几个插件」，别看版本号，看 `build/mobile-release-plan.json`：
+
+- `pluginDecisions`：只出现播放器那 8 条 = 只有它们走复用；
+- `changedPlugins`：真正会发出去的包；
+- `ignoredBuildDrift`：重建字节变了但仍按原样复用旧包的（会单独列出来，值为空说明没有漂移）。
+
 ### 四、硬约束（三条，当作依赖升级的准入条件）
 
 1. **任何依赖升级先本地预检**，不用先烧一次 CI：
