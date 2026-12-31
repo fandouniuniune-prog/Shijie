@@ -176,32 +176,26 @@ public final class CapabilityBootstrap {
             Map<String, byte[]> pluginManifests = new LinkedHashMap<>();
             Map<String, byte[]> pluginSignatures = new LinkedHashMap<>();
             Map<String, File> pluginFiles = new LinkedHashMap<>();
+            // 每个包的验证要读包、在 native 里重推插件密钥、再遍历 2 MB 的宿主清单，R11 上实测 250–360 ms/包。
+            // 包与包之间互不依赖，所以并行验证；但**第一个包必须留在当前线程**：native 的白盒表和环境探针
+            // 都是无锁的惰性静态量（雷区清单 R25），几个线程同时首触会有一支拿到 nullptr，进而把合法插件判死。
+            final java.util.List<String> targetIds = new java.util.ArrayList<>();
+            final Map<String, File> targetFiles = new LinkedHashMap<>();
+            final Set<String> extensionTargets = new HashSet<>();
+            final String suffix = "-" + abi + ".koreplugin";
+            final String sealedAbi = abi;
             Iterator<String> supportedIds = system.getJSONObject("apis").keys();
             while (supportedIds.hasNext()) {
                 String id = supportedIds.next();
                 if (!id.matches("[a-z][a-z0-9-]{0,39}")) throw new SecurityException("Invalid capability ID");
                 File installedPlugin = new File(context.getNoBackupFilesDir(), "plugins/" + id + "-" + abi + ".koreplugin");
                 if (installedPlugin.isFile()) {
-                    try {
-                        PluginPackageInstaller.Validated external = PluginPackageInstaller.validate(context, installedPlugin);
-                        if (!id.equals(external.getManifest().getString("pluginId")) || !abi.equals(external.getManifest().getJSONArray("abis").getString(0))) {
-                            throw new SecurityException("Installed plugin identity mismatch");
-                        }
-                        candidates.put(id, external.getManifest());
-                        pluginKeys.put(id, external.getPayloadKey());
-                        pluginManifests.put(id, external.getManifestBytes());
-                        pluginSignatures.put(id, external.getSignature());
-                        pluginFiles.put(id, installedPlugin);
-                    } catch (Exception invalidPlugin) {
-                        android.util.Log.e("CapabilityBootstrap", "Rejected installed plugin " + id, invalidPlugin);
-                        pluginFailures.put(id, invalidPlugin.getMessage() == null ? "插件无法验证，请更新此插件。" : invalidPlugin.getMessage());
-                    }
+                    targetIds.add(id);
+                    targetFiles.put(id, installedPlugin);
                 }
             }
             // Extension plugins: any other installed file for this ABI whose signed manifest says it is one.
-            Set<String> extensions = new HashSet<>();
             JSONObject builtinIds = system.getJSONObject("apis");
-            String suffix = "-" + abi + ".koreplugin";
             File[] installedFiles = new File(context.getNoBackupFilesDir(), "plugins").listFiles();
             if (installedFiles != null) {
                 Arrays.sort(installedFiles);
@@ -210,23 +204,60 @@ public final class CapabilityBootstrap {
                     if (!file.isFile() || !name.endsWith(suffix)) continue;
                     String id = name.substring(0, name.length() - suffix.length());
                     if (builtinIds.has(id) || !id.matches("[a-z][a-z0-9]{0,39}")) continue;
+                    targetIds.add(id);
+                    targetFiles.put(id, file);
+                    extensionTargets.add(id);
+                }
+            }
+            final List<PluginCheck> checks = new ArrayList<>(targetIds.size());
+            if (!targetIds.isEmpty()) {
+                checks.add(checkInstalledPlugin(context, targetIds.get(0), targetFiles.get(targetIds.get(0)), sealedAbi,
+                        extensionTargets.contains(targetIds.get(0))));
+            }
+            if (targetIds.size() > 1) {
+                java.util.concurrent.ExecutorService validationPool = java.util.concurrent.Executors.newFixedThreadPool(
+                        Math.max(1, Math.min(4, targetIds.size() - 1)));
+                Map<String, java.util.concurrent.Future<PluginCheck>> validationTasks = new LinkedHashMap<>();
+                try {
+                    for (int index = 1; index < targetIds.size(); index++) {
+                        final String id = targetIds.get(index);
+                        final File pluginFile = targetFiles.get(id);
+                        final boolean isExtension = extensionTargets.contains(id);
+                        validationTasks.put(id, validationPool.submit(() -> checkInstalledPlugin(context, id, pluginFile, sealedAbi, isExtension)));
+                    }
+                } finally {
+                    validationPool.shutdown();
+                }
+                for (Map.Entry<String, java.util.concurrent.Future<PluginCheck>> task : validationTasks.entrySet()) {
                     try {
-                        PluginPackageInstaller.Validated external = PluginPackageInstaller.validate(context, file);
-                        if (!"extension".equals(external.getManifest().optString("kind")) || !id.equals(external.getManifest().getString("pluginId")) ||
-                                !abi.equals(external.getManifest().getJSONArray("abis").getString(0))) {
-                            throw new SecurityException("Installed plugin identity mismatch");
-                        }
-                        candidates.put(id, external.getManifest());
-                        pluginKeys.put(id, external.getPayloadKey());
-                        pluginManifests.put(id, external.getManifestBytes());
-                        pluginSignatures.put(id, external.getSignature());
-                        pluginFiles.put(id, file);
-                        extensions.add(id);
-                    } catch (Exception invalidPlugin) {
-                        android.util.Log.e("CapabilityBootstrap", "Rejected installed extension " + id, invalidPlugin);
-                        pluginFailures.put(id, invalidPlugin.getMessage() == null ? "插件无法验证，请更新此插件。" : invalidPlugin.getMessage());
+                        checks.add(task.getValue().get());
+                    } catch (java.util.concurrent.ExecutionException error) {
+                        Throwable cause = error.getCause();
+                        checks.add(new PluginCheck(task.getKey(),
+                                cause instanceof Exception ? (Exception) cause : new Exception(cause), 0));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        checks.add(new PluginCheck(task.getKey(), interrupted, 0));
                     }
                 }
+            }
+            StringBuilder validateTimings = new StringBuilder();
+            for (PluginCheck check : checks) {
+                if (check.error != null) {
+                    String kind = extensionTargets.contains(check.id) ? " extension " : " plugin ";
+                    android.util.Log.e("CapabilityBootstrap", "Rejected installed" + kind + check.id, check.error);
+                    pluginFailures.put(check.id, check.error.getMessage() == null ? "插件无法验证，请更新此插件。" : check.error.getMessage());
+                    continue;
+                }
+                candidates.put(check.id, check.value.getManifest());
+                pluginKeys.put(check.id, check.value.getPayloadKey());
+                pluginManifests.put(check.id, check.value.getManifestBytes());
+                pluginSignatures.put(check.id, check.value.getSignature());
+                pluginFiles.put(check.id, targetFiles.get(check.id));
+                validateTimings.append(check.id).append('=').append(check.millis).append(' ');
+            }
+            if (validateTimings.length() > 0) {
+                android.util.Log.i("CapabilityBootstrap", "Validate per plugin (ms): " + validateTimings);
             }
             long validated = android.os.SystemClock.elapsedRealtime();
             Set<String> incompatible = new HashSet<>();
@@ -242,7 +273,7 @@ public final class CapabilityBootstrap {
             }
             for (String id : incompatible) candidates.remove(id);
             // An extension calls into the plugins it was built against (usually the UI); without them it cannot run.
-            dropMissingExtensions(candidates, extensions);
+            dropMissingExtensions(candidates, extensionTargets);
             android.util.Log.i("CapabilityBootstrap", "Validated " + candidates.size() + " plugins in "
                     + (validated - started) + " ms, pair checks " + (android.os.SystemClock.elapsedRealtime() - validated) + " ms");
             // A cache hit costs a stamp check; a miss (first launch, or this plugin's own update) decrypts
@@ -309,7 +340,7 @@ public final class CapabilityBootstrap {
                 }
             }
             if (stagingFailure != null) throw stagingFailure;
-            dropMissingExtensions(candidates, extensions);
+            dropMissingExtensions(candidates, extensionTargets);
             stagedPlugins.keySet().retainAll(candidates.keySet());
             // Assemble in catalog order so the dex path is the same on every launch.
             Set<String> nativeNames = new HashSet<>();
@@ -323,7 +354,7 @@ public final class CapabilityBootstrap {
                 if (staged.cached) cacheHits++; else cacheBuilds++;
                 allStaged.add(staged);
                 installedCapabilities.add(entry.getKey());
-                if (extensions.contains(entry.getKey())) extensionIds.add(entry.getKey());
+                if (extensionTargets.contains(entry.getKey())) extensionIds.add(entry.getKey());
             }
             // A removed plugin must not leave loadable native libraries behind.
             File[] cachedLibraries = nativeDir.listFiles();
@@ -400,6 +431,49 @@ public final class CapabilityBootstrap {
         pluginFailures.put(id, "IJK 准备失败：" + cause.getClass().getSimpleName() + (detail == null ? "" : "：" + detail));
         android.util.Log.e("CapabilityBootstrap", "Rejected IJK during startup", cause);
         return true;
+    }
+
+    /** One validated (or rejected) installed package. Immutable so threads can hand it back without locks. */
+    private static final class PluginCheck {
+        final String id;
+        final PluginPackageInstaller.Validated value;
+        final Exception error;
+        final long millis;
+
+        PluginCheck(String id, PluginPackageInstaller.Validated value, long millis) {
+            this.id = id;
+            this.value = value;
+            this.error = null;
+            this.millis = millis;
+        }
+
+        PluginCheck(String id, Exception error, long millis) {
+            this.id = id;
+            this.value = null;
+            this.error = error;
+            this.millis = millis;
+        }
+    }
+
+    /**
+     * Verify one installed package and its identity against the file name it was found under. Kept free of
+     * shared mutable state: the only shared object touched here is {@link PluginPackageInstaller}'s catalog,
+     * which is parsed once per APK behind a synchronized gate.
+     */
+    private static PluginCheck checkInstalledPlugin(Context context, String id, File file, String abi, boolean extension) {
+        long startedCheck = android.os.SystemClock.elapsedRealtime();
+        try {
+            PluginPackageInstaller.Validated external = PluginPackageInstaller.validate(context, file);
+            JSONObject manifest = external.getManifest();
+            boolean kindMatches = !extension || "extension".equals(manifest.optString("kind"));
+            if (!kindMatches || !id.equals(manifest.getString("pluginId"))
+                    || !abi.equals(manifest.getJSONArray("abis").getString(0))) {
+                throw new SecurityException("Installed plugin identity mismatch");
+            }
+            return new PluginCheck(id, external, android.os.SystemClock.elapsedRealtime() - startedCheck);
+        } catch (Exception invalidPlugin) {
+            return new PluginCheck(id, invalidPlugin, android.os.SystemClock.elapsedRealtime() - startedCheck);
+        }
     }
 
     private static void dropMissingExtensions(Map<String, JSONObject> candidates, Set<String> extensions) throws Exception {
