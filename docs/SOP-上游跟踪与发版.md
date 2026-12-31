@@ -1393,3 +1393,12 @@ SUCCESS 是更早 commit 的结果，变基把这个前提换掉了，rollup 不
 **门禁本身是对的，别因为一次误判去怀疑它**：同一天 `ujson 6.1.0`（run `53009803770`）与
 `cachetools 8.0.5`（`53009790145`）两个 dependabot PR 都被 `Python requirements installable
 on Android` 当场判红，与本地解析一致。判断力要花在「这条 run 是不是针对这个 head」上。
+
+**顺带更正一条旧说法**：曾经把「`release.yml` 里的内联 `verify-upgrade.py` 还没真正跑过、
+要验就得发一次版」当作未结项。这是错的 —— `dry_run` 只跳过 `gh release create` 与市场交接，
+第 22 步（`Build, compare, version and publish changed packages`）照常执行，`verify-upgrade.py`
+就在里面。证据：`precheck/glide-5.0.10` 的 dry_run `53009965952` 日志里有完整逐包输出
+（`ok python/… 1.0.13`、`known quickjs/… 1.0.27`、`ok ui/arm64-v8a 1.0.8` …）与
+`guard material verified: 20 plugin package(s)`。所以这道门禁**已经是机器可验的**，
+每次依赖预检都会顺带把它跑一遍。
+
