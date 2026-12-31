@@ -345,13 +345,13 @@ dependencies {
     implementation 'dev.chrisbanes.haze:haze-blur-materials:2.0.1'
     implementation 'dev.chrisbanes.haze:haze-glass:2.0.1'
 
-    implementation 'io.coil-kt.coil3:coil-compose:3.6.3'
+    implementation 'io.coil-kt.coil3:coil-compose:3.7.0'
     // 自定义首页主题的沉浸取色（与 PeekPro 的 palette_generator 同源算法）
-    implementation 'androidx.palette:palette-ktx:1.0.0'
-    implementation 'io.coil-kt.coil3:coil-network-ktor3:3.6.3'
-    implementation 'io.coil-kt.coil3:coil-svg:3.6.3'
-    implementation 'io.coil-kt.coil3:coil-gif:3.6.3'
-    implementation 'io.ktor:ktor-client-android:3.1.0'
+    implementation 'androidx.palette:palette-ktx:1.1.0'
+    implementation 'io.coil-kt.coil3:coil-network-ktor3:3.7.0'
+    implementation 'io.coil-kt.coil3:coil-svg:3.7.0'
+    implementation 'io.coil-kt.coil3:coil-gif:3.7.0'
+    implementation 'io.ktor:ktor-client-android:3.4.5'
     implementation 'com.google.zxing:core:3.6.0'
 
     debugImplementation 'androidx.compose.ui:ui-tooling'
