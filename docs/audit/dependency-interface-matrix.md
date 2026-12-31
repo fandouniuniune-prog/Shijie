@@ -35,15 +35,26 @@
    `mobile-release.py:check_installed_ui(pinned=True)` 的本地等价物，Release 时才判太晚。
 3. **不回归** —— 单测 + `testIndependentPluginBoundary`（后者不在 assemble 链上，必须显式跑）。
 
-## 已发现的 CI 盲区（待修）
+## CI 盲区：pip 类升级绿着却出不了包（已修，2026-12-31）
 
-`Verify` workflow **不跑** `:pyramid:installUniversalReleasePythonRequirements`。
-ujson 5.13.0 合入时 Verify 报 success（`4d8fd894`），本地 `assembleUniversalRelease`
-却当场失败。也就是说：**pip 类升级在 Verify 上是绿的同时可能根本出不了包**，
-只有 Release 或本地全量构建能暴露。
+现象：ujson 5.13.0 合入时 Verify 报 success（`4d8fd894`），本地 `assembleUniversalRelease`
+却死在 `:pyramid:installUniversalReleasePythonRequirements`（`ResolutionImpossible`）。
+即 **pip 类升级在 Verify 上是绿的同时可能根本出不了包**。
 
-修法候选（未做）：把 `assembleUniversalRelease` 的 python 依赖安装任务加进 Verify，
-或单独加一个只跑该任务的 job。代价是每次 CI 多一次 pip 解析（约 30s，有缓存）。
+现状：`tools/ci/check-python-reqs.py` 已进 Verify。它只读仓库事实（`minSdk` /
+`abiFilters` / `pip { install }` / `requirements-lock.txt`），对每个 ABI 跑一次
+`pip install --dry-run --only-binary :all: --platform android_<minSdk>_<abi> ...`，
+**判定权完全交给 pip**，不自己猜 wheel 标签。正反实测：`ujson==6.1.0` 红且指名
+`no matching distributions available for your environment`；`5.11.0` 两 ABI 通过。
+
+两条实测教训，别重犯：
+
+1. 自制 wheel 标签匹配会误报 —— `chaquopy-libxml2` / `chaquopy-libxslt` 的 wheel 只标
+   `android_16` / `android_21`，但 pip 对 `android_24` 目标是接受的。真实构建一直通，
+   自制匹配会把它判红：**判据必须是被模拟的那一方（pip），不是我们脑补的规则。**
+2. Verify 必须与 `release.yml` 同版解释器：`pip==26.2`、`setuptools==84.1.0`。版本不同
+   等于换了个判定器，绿灯不代表构建会过。`--no-build-isolation` 打 `jsonpath` wheel
+   还需 `setuptools`，缺了会在 import 阶段直接崩（首跑 25s 挂在这里）。
 
 ## 待评估
 
