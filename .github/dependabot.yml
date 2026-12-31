@@ -49,6 +49,13 @@ updates:
         versions: [">=2.1"]
       - dependency-name: "dev.chrisbanes.haze:haze-glass"
         versions: [">=2.1"]
+      # coil3 3.7.0 起在编译期硬依赖 compose 1.13（coil-compose 3.7 的 api 依赖就是
+      # compose 1.13 的 artifact），在 compose 被钉在 <2026.11 的前提下升它必然版本错配，
+      # 等于绕过上面 compose-bom 那条 ignore。2026-12-31 的 gradle-minor-patch 组把
+      # coil 3.6.3→3.7.0 混进来一次（PR #37），已关闭并在此挡住。
+      # 解禁条件同 compose：coil 出个不绑 compose 1.13 的版本，且 check-supported-ui.py 通过。
+      - dependency-name: "io.coil-kt.coil3*"
+        versions: [">=3.7"]
       # kotlinx-coroutines 1.11.0 改写了 channels 的默认方法实现：ReceiveChannel$DefaultImpls、
       # SendChannel$DefaultImpls、BuildersKt.runBlocking$default 这些符号从宿主导出面消失，
       # 而钉子的 ui 1.0.8 一直在用它们。2026-12-31 实测：只把 ktor 从 3.1.0 升到 3.6.3
