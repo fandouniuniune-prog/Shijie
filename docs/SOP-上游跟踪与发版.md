@@ -1267,19 +1267,31 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 上游 `verify-upgrade.py:archived_plugins()` 补的正是这一层：从市场 catalog 拉**所有历史版本**，
 少一个就 `Incomplete upgrade inventory`。
 
-**实测（host 1.0.53，28 个包 = 14 插件 × 2 ABI，每插件取市场里最老那一版，共 147MB）**：
+**实测（两条独立证据，都对着 host 1.0.53）**：
 
-| 结果 | 包 |
-|---|---|
-| ok | audio 1.0.28、demo / java / nodeprojects / webpages 1.0.27（各两 ABI） |
-| 断裂 | comic 1.0.16、novel 1.0.16、quickjs 1.0.27（各两 ABI） |
+| 途径 | 覆盖面 | 结果 |
+|---|---|---|
+| 真机 `f8ebca71` | 设备上在用的 14 个当前版本插件 | 14/14 全 ok |
+| runner `Plugin regression` | 每插件**市场里最早那一版** × 2 ABI，28 包 / 146.9MB | 22 ok + 6 已知断裂 |
+
+runner 明细（`52991979948`，宿主体是**已发布**的 `v1.0.53` APK，不是重构建产物）：
+
+- ok：ui 1.0.8、python 1.0.13、audio 1.0.28、zhuiju 1.0.22、
+  demo / ijk / java / media3 / node / nodeprojects / webpages 1.0.27（以上各两 ABI）
+- known（白名单容忍）：comic 1.0.16、novel 1.0.16、quickjs 1.0.27（各两 ABI）
+- `DOWNLOAD-FAIL` 0 条、新增断裂 0 条、白名单过期 0 条
 
 真机在用的 14 个当前版本（1.0.3～1.0.53）全部 ok，事故面只在老包。
 
-**三个缺口，性质不同**：
+**三个缺口，性质与处置不同**：
 
 1. `androidx.compose.material.icons.outlined.StarKt` / `ArrowDropDownKt`
-   —— exports 只保留本地有调用者的图标（300 个 outlined 类），这两个没调用者就被 R8 裁掉。**能补**。
+   —— exports 只保留本地有调用者的图标（300 个 outlined 类），这两个没调用者就被 R8 裁掉。
+   **试过补，补不了，已登记白名单**：`-keep` 确实让符号进了 exports，但被 keep 的类不经历
+   R8 的类抽象化，导出成 `C|…|17|`（public final），历史包记录的是 `C|…|1025|`
+   （public abstract），`C|` 按整串比较仍不匹配；`-keep,allowoptimization` 在 `-dontoptimize`
+   下不生效（重建两次实测仍是 17）。真要补，得在宿主里造出真实可达的图标引用 ——
+   等于为两年前的老包改产品代码，已回退。
 2. `org.jsoup.select.Elements` 的父类从 `ArrayList` 变成 `Nodes`
    —— jsoup 升级的硬事实，父类写在字节码里，keep 规则改不回来。**不能补**。
 3. `Elements.outerHtml()` —— 新版 jsoup 已不在 Elements 上声明。**不能补**。
@@ -1291,13 +1303,28 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 而它只是多了一个 `Iterable` 接口，按原文注释本就该放行。
 已改为逐符号判定，`test-protection.py` 补两例（容错生效 / 丢接口仍报）。
 
-**落地三件**：
+**落地清单**：
 
 - `tools/ci/verify-upgrade.py`：按 (plugin, abi) 取最老一版逐个验；catalog 里每个插件都必须
-  有包，缺包即失败（防「漏检=通过」）；`classify()` 双向校验白名单。
-- `tools/plugin-api/known-incompatible.json`：只登记补不了的那类（jsoup 两条 × 两 ABI）。
-- `app-mobile/proguard-rules.pro`：补两个图标的 keep，清单只增不删。
+  有包，缺包即失败（防「漏检=通过」）；`classify()` 双向校验白名单；下载四次重试、
+  每轮 urllib 失败后退到 `gh`（不同传输通道），单次尝试超时 180s。
+- `tools/plugin-api/known-incompatible.json`：6 条，comic / novel 1.0.16、quickjs 1.0.27
+  各两 ABI。每条写明缺什么、为什么补不上、哪次提交引入的。
+- `.github/workflows/release.yml`：publish 之前跑这道门禁（拦住不让发）。
+- `.github/workflows/plugin-regression.yml`：拿**已发布**的 APK 对着历史包验，随时可重跑、
+  不用发版。用发出去的二进制而不是重构建产物 —— 重构建的只是「等价」，不是「同一个」。
+- `.github/workflows/ci.yml` + `test-verify-upgrade.py`（10 例）：清单取最老版、白名单
+  双向校验、下载重试与尺寸判错（走 `file://`，不碰网络），推 main 就验。
+- `app-mobile/proguard-rules.pro`：**没动**。两个图标的 keep 试过后回退，见缺口 1。
+
+一个容易漏的坑：`verify-upgrade.py` 的 `api()` 只认 `GITHUB_TOKEN`，`gh` CLI 只认
+`GH_TOKEN`，两个都得在工作流里给；漏了就是匿名 60 次/小时，翻市场 release 分页会撞限流。
+另一个：新工作流要在 setup-python 之后装 `cryptography`，`verify-protection.py` 顶部就
+`import x509`，漏装会在 import 阶段直接死（首跑 21 秒即挂，连清单都列不出来）。
 
 **纪律**：能补的导出面缺口一律补进 keep 规则，不要图省事登记白名单；
-白名单只装「宿主侧确实无解」的断裂，并写明原因与引入它的提交。CI 里
-`release.yml` 在 publish 前跑这道门禁，新的断裂直接拦住发布。
+白名单只装「宿主侧确实无解」的断裂，并写明原因与引入它的提交。但 keep 不是万能的：
+`C|` 符号比较的是 `accessFlags|superclass|interfaces` 整串，被 keep 的类失去类抽象化，
+`abstract` 位会掉，补了符号反而对不上 —— 加 keep 之前先用 `inspect_exports.py` 之类的办法
+确认导出串与历史包一致，再决定补还是登记。CI 里 `release.yml` 在 publish 前跑这道门禁，
+新的断裂直接拦住发布。
