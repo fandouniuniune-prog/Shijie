@@ -34,6 +34,37 @@ updates:
       # 根因没消除（不 fork Hawk 就消除不了），只能继续钉 2.10.1。
       - dependency-name: "com.google.code.gson:gson"
         versions: [">=2.11"]
+      # haze 从 2.1.0 起重写玻璃光学模型：GlassOptics.depth 由 Float 变成
+      # OpticalSizeValue<Float>、blurRadius 由 Dp 变成 OpticalSizeValue<Dp>，
+      # optics() 也从命名参数改成 optics { transform } 的 DSL。宿主的两个调用点
+      # （RfwGlass.kt、NavGlassSurface.kt）因此编不过，且光学模型换了会让现有视觉变化，
+      # 不是一次可盲升的 minor。2.3.0 还额外把 compose 顶到 1.13（与 coil 3.7 同雷）。
+      # 所以上限钉在 2.1，可用区间只有 2.0.1。
+      # 解禁条件：愿意为玻璃视觉做一轮重写 + 真机视觉回归时，再与 compose 1.13 一起评估。
+      - dependency-name: "dev.chrisbanes.haze:haze"
+        versions: [">=2.1"]
+      - dependency-name: "dev.chrisbanes.haze:haze-blur"
+        versions: [">=2.1"]
+      - dependency-name: "dev.chrisbanes.haze:haze-blur-materials"
+        versions: [">=2.1"]
+      - dependency-name: "dev.chrisbanes.haze:haze-glass"
+        versions: [">=2.1"]
+      # kotlinx-coroutines 1.11.0 改写了 channels 的默认方法实现：ReceiveChannel$DefaultImpls、
+      # SendChannel$DefaultImpls、BuildersKt.runBlocking$default 这些符号从宿主导出面消失，
+      # 而钉子的 ui 1.0.8 一直在用它们。2026-12-31 实测：只把 ktor 从 3.1.0 升到 3.6.3
+      # （它要求 coroutines 1.11.0），check-supported-ui.py 立刻报 6 missing；
+      # 回退到 3.1.0（coroutines 1.10.1）重新构建，预检恢复 PASS。
+      # 所以 coroutines 的上限是 1.10.x —— 这是比 ktor 更根本的一条，任何库抬它都会踩。
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-core"
+        versions: [">=1.11"]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-android"
+        versions: [">=1.11"]
+      - dependency-name: "org.jetbrains.kotlinx:kotlinx-coroutines-bom"
+        versions: [">=1.11"]
+      # ktor 3.5.4 起要求 coroutines 1.11.0（3.1.0 = 1.10.1、3.3.0 = 1.10.2 都在安全区），
+      # 因此 ktor 的可用上限是 3.4.x，不要一路跟到 3.6。
+      - dependency-name: "io.ktor:ktor-client-android"
+        versions: [">=3.5"]
 
   - package-ecosystem: "gradle"
     directory: "/pyramid"
@@ -70,8 +101,11 @@ updates:
       # pip 直接报 "no matching distributions available for your environment: ujson"，
       # assembleUniversalRelease 在 :pyramid:installUniversalReleasePythonRequirements 失败。
       # 已合过又回退（Revert "chore: bump ujson ... (#16)"），等上游 Chaquopy 收录再说。
+      # 2026-12-31 复核：不只 6.x，5.12.0 和 5.13.0 同样装不进去（#22 合入后
+      # 构建立刻断在同一步，实测 5.12.0 也 ResolutionImpossible）。Chaquo 镜像对
+      # Python 3.10 只收录到 5.11.0，所以上限必须下移到 5.12，否则这条 ignore 形同虚设。
       - dependency-name: "ujson"
-        versions: [">=6"]
+        versions: [">=5.12"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
