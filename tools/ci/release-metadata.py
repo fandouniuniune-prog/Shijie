@@ -24,6 +24,32 @@ def default_tag(version, exists, next_serial):
     return f"v{version}-build.{next_serial()}"
 
 
+def normalize_requested_tag(tag, version):
+    """手填标签必须落成市场能认的形态。
+
+    市场仓的 sync-from-main 只解析 `vX.Y.Z`（以及本仓的 `-build.N` 重发后缀），
+    裸 `1.0.55` 这种填法会让 Release 建出来却查不到：市场侧的判定先按
+    `releases/tags/v<版本>` 取资产，取不到一律报「未验收」，读起来像验收没过，
+    实际是标签形态不对。所以这里把手填的裸版本号补上 v，其余形态直接拒绝。
+    同时要求标签里的版本与 versionName 一致：不一致会让发布资产与验收单
+    （docs/audit/acceptance-<版本>.json）指向两个版本。
+    """
+    if re.fullmatch(r"\d+\.\d+\.\d+", tag):
+        tag = "v" + tag
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(-build\.\d+)?", tag):
+        raise SystemExit(
+            f"Tag must look like vX.Y.Z (optionally vX.Y.Z-build.N for a same-version republish), got {tag}. "
+            "The plugin market sync only recognises that shape and silently skips anything else."
+        )
+    tag_version = tag.split("-build.")[0][1:]
+    if tag_version != version:
+        raise SystemExit(
+            f"Tag version {tag_version} does not match versionName {version}. "
+            "Bump app-mobile/build.gradle before publishing, or fix the tag."
+        )
+    return tag
+
+
 def api_get(url, token):
     request = urllib.request.Request(url, headers={
         "Authorization": "Bearer " + token,
@@ -54,8 +80,7 @@ def main():
     token = os.environ["GH_TOKEN"]
     tag = os.environ.get("RELEASE_TAG", "").strip()
     if tag:
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", tag) or ".." in tag or tag.endswith((".", ".lock")):
-            raise SystemExit("Tag must be 1-80 letters, digits, dots, underscores or hyphens, without '..' or a trailing dot/.lock")
+        tag = normalize_requested_tag(tag, version)
         if tag_exists(tag, token):
             raise SystemExit(f"Tag {tag} already exists. Choose a new tag; published versions are never overwritten.")
     else:

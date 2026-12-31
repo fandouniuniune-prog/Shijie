@@ -41,5 +41,27 @@ class DefaultTagTests(unittest.TestCase):
         self.assertEqual(release_metadata.default_tag("1.0.15", lambda tag: tag in taken, lambda: 2), "v1.0.15-build.2")
 
 
+class RequestedTagTests(unittest.TestCase):
+    """手填标签必须落成市场能认的形态，否则 Release 建出来市场查不到。"""
+
+    def test_bare_version_gets_v_prefix(self):
+        self.assertEqual(release_metadata.normalize_requested_tag("1.0.55", "1.0.55"), "v1.0.55")
+
+    def test_v_prefixed_tag_kept(self):
+        self.assertEqual(release_metadata.normalize_requested_tag("v1.0.55", "1.0.55"), "v1.0.55")
+
+    def test_build_serial_kept(self):
+        self.assertEqual(release_metadata.normalize_requested_tag("v1.0.55-build.2", "1.0.55"), "v1.0.55-build.2")
+
+    def test_other_shapes_rejected(self):
+        for tag in ["1.0.55-rc1", "release-1.0.55", "v1.0", "v1.0.55.1"]:
+            with self.subTest(tag=tag), self.assertRaises(SystemExit):
+                release_metadata.normalize_requested_tag(tag, "1.0.55")
+
+    def test_tag_version_must_match_version_name(self):
+        with self.assertRaises(SystemExit):
+            release_metadata.normalize_requested_tag("v1.0.60", "1.0.55")
+
+
 if __name__ == "__main__":
     unittest.main()
