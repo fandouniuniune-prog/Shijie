@@ -1,8 +1,10 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 spec = importlib.util.spec_from_file_location("verify_upgrade", Path(__file__).with_name("verify-upgrade.py"))
@@ -86,6 +88,44 @@ class AllowlistFileTests(unittest.TestCase):
             self.assertRegex(entry["version"], r"^\d+\.\d+\.\d+$")
             self.assertTrue(entry["missing"])
             self.assertTrue(entry["reason"])
+
+
+class DownloadTests(unittest.TestCase):
+    """Retries and size checks, exercised over file:// so no network is needed."""
+
+    def row(self, url, size):
+        return {"tag": "market-1.0.1", "version": "1.0.1",
+                "name": "demo-arm64-v8a.koreplugin", "size": size, "url": url}
+
+    def test_fetch_writes_the_package(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.bin"
+            source.write_bytes(b"x" * 100)
+            target = upgrade.download(self.row(source.as_uri(), 100), root / "cache")
+            self.assertEqual(target.read_bytes(), b"x" * 100)
+
+    def test_cached_package_is_reused(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.bin"
+            source.write_bytes(b"x" * 100)
+            cache = root / "cache"
+            first = upgrade.download(self.row(source.as_uri(), 100), cache)
+            source.unlink()  # 命中缓存就不该再去取，源没了也照样返回
+            second = upgrade.download(self.row(source.as_uri(), 100), cache)
+            self.assertEqual(first, second)
+            self.assertEqual(second.read_bytes(), b"x" * 100)
+
+    def test_wrong_size_is_an_error_not_a_package(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            source = root / "source.bin"
+            source.write_bytes(b"x" * 100)
+            # 指向不存在的 gh，让 CLI 兜底路径立刻失败，不碰网络
+            with mock.patch.dict(os.environ, {"GH_BIN": str(root / "no-such-gh")}):
+                with self.assertRaises(RuntimeError):
+                    upgrade.download(self.row(source.as_uri(), 99), root / "cache")
 
 
 if __name__ == "__main__":

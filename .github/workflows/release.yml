@@ -82,6 +82,9 @@ jobs:
       RELEASE_OUTPUT_DIR: ${{ github.workspace }}/build/mobile-release-stage
       EXPECTED_HOST_VERSION: ${{ inputs.expected_host_version }}
       GH_TOKEN: ${{ github.token }}
+      # verify-upgrade.py 走 urllib 打 GitHub API，只认这个变量名；缺了就是匿名 60 次/小时，
+      # 翻市场 release 分页会撞限流。gh CLI 用的是 GH_TOKEN，两个都要给。
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:

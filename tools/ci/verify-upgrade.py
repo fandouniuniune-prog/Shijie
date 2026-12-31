@@ -24,6 +24,8 @@ REPO = "Shijie-market"
 API = "https://api.github.com"
 TOOLS = Path(__file__).resolve().parent
 ABIS = ("arm64-v8a", "armeabi-v7a")
+ATTEMPTS = 4
+REQUEST_TIMEOUT = 300
 
 
 def load_tool(name):
@@ -82,29 +84,49 @@ def oldest_per_key(assets):
     return picked
 
 
+def _gh_download(row, parent, errors):
+    """CLI fallback for networks where urllib cannot reach the release CDN."""
+    try:
+        result = subprocess.run([os.environ.get("GH_BIN", "gh"), "release", "download", row["tag"],
+                                 "--repo", f"{OWNER}/{REPO}", "--pattern", row["name"],
+                                 "-D", str(parent), "--clobber"],
+                                capture_output=True, text=True, timeout=180)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        errors.append(f"gh: {error}")
+        return
+    if result.returncode != 0:
+        errors.append(f"gh: {result.stderr.strip()[:160]}")
+
+
 def download(row, cache):
+    """Fetch one package, retrying before giving up.
+
+    The release CDN is the flakiest link in this gate: a single reset mid-body
+    used to surface as DOWNLOAD-FAIL, which reads like a compatibility verdict
+    but is only weather. Four attempts is cheap next to a false alarm, and each
+    attempt falls back to the CLI, which uses a different transport.
+    """
     target = cache / row["tag"] / row["name"]
     if target.is_file() and target.stat().st_size == row["size"]:
         return target
-    if target.is_file():
-        target.unlink()
     target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        request = urllib.request.Request(row["url"], headers={"User-Agent": "shijie-verify-upgrade"})
-        with urllib.request.urlopen(request, timeout=300) as response:
-            data = response.read()
-        target.write_bytes(data)
-    except Exception as error:  # local runs cannot reach the release CDN; CI can
-        gh = os.environ.get("GH_BIN", "gh")
-        result = subprocess.run([gh, "release", "download", row["tag"], "--repo", f"{OWNER}/{REPO}",
-                                 "--pattern", row["name"], "-D", str(target.parent), "--clobber"],
-                                capture_output=True, text=True)
-        if not target.is_file():
-            raise RuntimeError(f"cannot download {row['name']}: {error} / {result.stderr.strip()[:200]}")
-    if target.stat().st_size != row["size"]:
-        raise RuntimeError(f"size mismatch for {row['name']}: "
-                           f"{target.stat().st_size} != {row['size']}")
-    return target
+    errors = []
+    for _ in range(ATTEMPTS):
+        if target.is_file():
+            target.unlink()
+        try:
+            request = urllib.request.Request(row["url"], headers={"User-Agent": "shijie-verify-upgrade"})
+            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+                target.write_bytes(response.read())
+        except Exception as error:  # local runs cannot reach the CDN; CI can
+            errors.append(f"urllib: {error}")
+            _gh_download(row, target.parent, errors)
+        if target.is_file():
+            if target.stat().st_size == row["size"]:
+                return target
+            errors.append(f"size {target.stat().st_size} != {row['size']}")
+    raise RuntimeError(f"cannot download {row['name']} after {ATTEMPTS} attempts: "
+                       + " | ".join(errors[-3:]))
 
 
 def load_allowlist(path):

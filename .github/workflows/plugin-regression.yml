@@ -1,0 +1,69 @@
+name: Plugin regression
+
+run-name: Historical plugin regression (${{ inputs.host_tag || 'latest' }}) by @${{ github.actor }}
+
+# 历史插件全量回归：拿**已发布**的本体 APK，去加载每个插件最早发布的那一版包。
+#
+# 为什么不在这里现编 APK：用户手里真正跑的是发出去的那个二进制，重构建出来的产物只是
+# 「等价」而不是「同一个」。发版流水线里的那道门禁已经用现编产物挡过一次；这个工作流补的
+# 是另一件事——把已经发出去的宿主对着历史包再验一遍，而且随时可以重跑，不用发版。
+#
+# 为什么要单独一个工作流而不是塞进 Verify：这里要下 147MB 的包并逐个解包校验，
+# Verify 是 20 分钟量级的静态检查，两者节奏和依赖都不一样。
+on:
+  workflow_dispatch:
+    inputs:
+      host_tag:
+        description: '取哪个 Release 的本体 APK（留空=最新一个带 APK 的 Release）'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # gh 认 GH_TOKEN，verify-upgrade.py 的 urllib 认 GITHUB_TOKEN，两个都要给
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Fetch published host APK
+        env:
+          HOST_TAG: ${{ inputs.host_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/host"
+          tag="$HOST_TAG"
+          if [[ -z "$tag" ]]; then
+            tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+              --jq '[.[] | select([.assets[].name | endswith(".apk")] | any)][0].tag_name')"
+          fi
+          echo "host release: $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/host" -p '*.apk'
+          ls -lh "$RUNNER_TEMP/host"
+
+      - name: Load the oldest published build of every plugin
+        run: |
+          set -euo pipefail
+          archive="$(find "$RUNNER_TEMP/host" -maxdepth 1 -name '*universal*.apk' | head -n 1)"
+          if [[ -z "$archive" ]]; then
+            archive="$(find "$RUNNER_TEMP/host" -maxdepth 1 -name '*.apk' | head -n 1)"
+          fi
+          echo "host apk: $archive"
+          python3 tools/ci/verify-upgrade.py \
+            --host "$archive" \
+            --cache "$RUNNER_TEMP/upgrade-cache" \
+            --allowlist tools/plugin-api/known-incompatible.json

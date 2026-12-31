@@ -36,7 +36,11 @@ jobs:
         run: python3 tools/new-plugin.py --self-test
 
       - name: Protection and sealing rules
-        run: python3 tools/ci/test-protection.py
+        run: |
+          python3 tools/ci/test-protection.py
+          # 历史回归门禁自己的单测：清单取最老版、白名单双向校验。
+          # 真正加载老包要下 147MB，不在 Verify 里做，由 Plugin regression 工作流负责。
+          python3 tools/ci/test-verify-upgrade.py
 
       - name: Release plan and versioning
         run: |
