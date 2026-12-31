@@ -57,7 +57,15 @@ jobs:
       - name: Require main branch
         env:
           REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
+          # dry_run 允许在任意分支上跑：它的用途之一就是给依赖升级 PR 做接口面预检
+          # （pinned-UI 门禁 + 历史插件全量回归），不然这类改动只能等真发版那天才暴露。
+          # 它不会创建 Release、不会打标签，第 28 步会写摘要说明这一点。
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "dry_run on $REF：只验门禁，不发版" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [[ "$REF" != "refs/heads/main" ]]; then
             echo "Release must be dispatched from main, got $REF" >&2
             exit 1
