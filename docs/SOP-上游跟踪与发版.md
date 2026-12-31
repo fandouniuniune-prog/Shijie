@@ -1276,6 +1276,38 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 `tools/ci/test-plugin-scope-inputs.py` 13 例全通过，其中 `test_host_only_changes_do_not_touch_any_plugin`
 就是这条性质的钉子。
 
+#### 3.2 在真实发布路径上验一遍（2027-01-01）
+
+单测只证明规则本身，不证明 `plan --published` 这条真路径。补做了一次完整的离线干跑：
+先用 `tools/ci/restore-release-baseline.py` 把 1.0.55 的基线资产（1 个 APK + 28 个包，165.8 MB）拉回本地，
+再拿本地构建产物拼出 stage 目录，跑 `mobile-release.py plan --published`。
+
+| 项 | 结果 |
+| --- | --- |
+| 基线 | tag `1.0.55`，`sourceCommit = 80c99602` |
+| stage | 1 APK + 28 个 `.koreplugin`（14 插件 × 2 ABI） |
+| `changedPlugins` | 8 个包 = `node`、`ui`、`media3`、`python`（各 2 ABI） |
+| 复用 | 20 个包（`audio`/`comic`/`demo`/`ijk`/`java`/`nodeprojects`/`novel`/`quickjs`/`webpages`/`zhuiju`） |
+| 决策串 | `node`、`ui` = `plugin-inputs-changed`；`media3`、`python` = `native-or-asset-content-changed`；其余 = `unchanged-inputs-compatible-published-package` |
+| `ignoredBuildDrift` | 空（本轮没有「重建字节变了但复用旧包」的条目） |
+
+两个变因要分开看，不能混成一句「新机制生效」：
+
+- `node` / `ui` 是**真的变了**：`CapabilityBootstrap.java` 被这两个 scope 直接引用。对拍 `--ref 80c99602`，
+  24 个 scope 指纹里恰好只有这 4 条变。
+- `media3` / `python` 是**本地构建复现不出 CI 的字节**：`payload.kpg` 长度差 +21 B / −52 B，
+  载荷里含工具链产物（R8 的 DEX、Python 字节码），换个机器就不是同一份。这类差异被
+  `requiredPluginUpdates` 强制重签，属保守正确，不是新机制的漏洞。
+
+**由此定下的判据**：本地干跑**不会**出现「0 个变更」——`media3` / `python` 这两条宿主的假重建是常态。
+要证明「本体抬版本、插件零重签」，只有两条路可用：一是版本号单变量实验（见下），二是 CI 自己构建的字节。
+不要把「本地干跑有 4 个包重建」当成解耦失败。
+
+版本号单变量实验（同一棵树，只把 `app-mobile/build.gradle` 的 `versionName` 从 `1.0.55` 改成 `1.0.56`）：
+`plugin-scope-inputs.py` 24 个 scope 指纹 **0 变化**。这就是用户问题的答案——**解开之后，宿主抬版不再触发任何插件重签**；
+触发重签的只剩四类：插件自己的源或它直接引用的契约类变了、guard 摘要变了、`keyId` 变了、host 接口不兼容，
+外加一条「非 DEX 载荷字节变了」（跨机器构建会误命中，见 R24）。
+
 ### 四、硬约束（三条，当作依赖升级的准入条件）
 
 1. **任何依赖升级先本地预检**，不用先烧一次 CI：
