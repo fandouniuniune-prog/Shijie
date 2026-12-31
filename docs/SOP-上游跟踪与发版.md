@@ -1260,6 +1260,18 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
    ```
 
    它的判定与 `mobile-release.py:check_installed_ui(pinned=True)` 同构。
+
+   **不想在本地烧一次构建时，改用 CI 上的同一道门禁（2026-12-31 起可用）**：`dry_run`
+   允许在任意分支上跑，直接对着依赖升级 PR 的分支发一次即可，它会真的构建、跑 pinned-UI
+   门禁和历史插件全量回归，但不创建 Release、不打标签：
+
+   ```powershell
+   gh workflow run "Build and release APK" --repo fandouniuniune-prog/Shijie `
+     --ref dependabot/gradle/<branch> -f dry_run=true -f guard_mode=portable
+   ```
+
+   注意两点：PR 分支必须已变基到含 `dry_run` 的工作流版本（在 PR 上留 `@dependabot rebase`
+   即可），否则跑的是旧工作流、等于没验；一次约 15 分钟，与真发版的构建同价。
 2. **抬 `apis.ui` 不等于可以破坏旧插件**。`check_installed_ui` 里
    `if not pinned and system["apis"]["ui"] > contract["pluginApi"]: return` 只在非 pinned
    路径生效；pinned 路径（遍历 supported-ui 钉子）**永不放行**。这是设计，不是缺陷。
@@ -1355,3 +1367,29 @@ runner 明细（`52991979948`，宿主体是**已发布**的 `v1.0.53` APK，不
 `abstract` 位会掉，补了符号反而对不上 —— 加 keep 之前先用 `inspect_exports.py` 之类的办法
 确认导出串与历史包一致，再决定补还是登记。CI 里 `release.yml` 在 publish 前跑这道门禁，
 新的断裂直接拦住发布。
+
+### 八、合并依赖 PR 的判据（2026-12-31 事故后写死）
+
+**事故**：`lxml 5.3.0→6.2.1`（PR #21）变基后，我用 `gh pr view --json statusCheckRollup`
+看到 `verify = SUCCESS`，据此合并。合并后 main 连红两次：runner 的
+`:pyramid:installUniversalReleasePythonRequirements` 与本地 `check-python-reqs.py` 都报
+`constraint lxml==6.2.1` + `some packages … no matching distributions available`。
+事后查 `actions/runs?head_sha=9024bb50` —— 那个 head **根本没有 run**。rollup 里那条
+SUCCESS 是更早 commit 的结果，变基把这个前提换掉了，rollup 不会提示。
+
+**判据（三条都要满足才允许合并，缺一条就退回等）**：
+
+1. `gh api "repos/<owner>/<repo>/actions/runs?head_sha=<完整sha>"` 能查到记录，且
+   `conclusion == success`。**只用当前 head 的 sha**，别拿 rollup 的汇总顶替 ——
+   变基/force-push 之后 rollup 是过期信号。
+2. 该 head 是**从当前 main 变基来的**（`git merge-base` 或 PR 的 commits 页确认），
+   否则它跑的是一份旧 main 的依赖与 lock。
+3. 依赖类改动（gradle / pip / github-actions 之外的构建输入）还要过接口面预检：
+   在分支上 `gh workflow run 464823628 --ref <branch> -f dry_run=true`，等它走完
+   `check_installed_ui`。PR 分支的 `pyramid/requirements-lock.txt` 若是坏的，预检会先死在
+   python 安装那步 —— 用 `precheck/<lib>-<ver>` 分支把 lock 修正后推上去跑，别为了跑预检
+   去污染 dependabot 分支（例：`precheck/okhttp-5.5.1`，只多一条 lock 回退提交）。
+
+**门禁本身是对的，别因为一次误判去怀疑它**：同一天 `ujson 6.1.0`（run `53009803770`）与
+`cachetools 8.0.5`（`53009790145`）两个 dependabot PR 都被 `Python requirements installable
+on Android` 当场判红，与本地解析一致。判断力要花在「这条 run 是不是针对这个 head」上。
