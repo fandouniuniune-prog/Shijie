@@ -51,6 +51,14 @@ jobs:
         # 版本四处、Trakt 回调三处、市场地址、包名——这些「必须一致」的事实不能靠人记
         run: python3 tools/ci/check-consistency.py
 
+      - name: Python requirements installable on Android
+        # Chaquopy 只装二进制包（--only-binary=:all: + --platform android_*）。少了这一层，
+        # 一个在 Android 上不可安装的锁定版本也能在 Verify 上绿，然后在真实构建里炸掉 ——
+        # ujson 6.1.0 就是这么过去的（雷区清单 R13）。这里用 pip 解析一遍，不装东西。
+        run: |
+          python3 tools/ci/test-check-python-reqs.py
+          python3 tools/ci/check-python-reqs.py
+
       - name: Plugin market sync
         run: |
           python3 tools/ci/test-sync-market.py
