@@ -42,7 +42,7 @@
     "changedPlugins": "11 个标识 × 2 ABI = 22 个包被重打包并抬版本号（release.json changedPlugins 实据）：audio 1.0.3→1.0.5、comic 1.0.30→1.0.31、demo 1.0.27→1.0.28、media3 1.0.27→1.0.28、node 1.0.27→1.0.28、nodeprojects 1.0.28→1.0.29、novel 1.0.30→1.0.31、python 1.0.27→1.0.28、ui 1.0.53→1.0.55、webpages 1.0.27→1.0.28、zhuiju 1.0.29→1.0.30",
     "reusedPlugins": "ijk / java / quickjs（各两 ABI，共 6 个包），release.json 判定为 unchanged-inputs-compatible-published-package；media3 两 ABI 明文判定 plugin-inputs-changed",
     "why": "宿主 dex 因依赖升级而变，发版链按既有口径把受影响插件全部重打包重签并抬版本号；插件源码本批零改动，版本抬升不是功能变化，而是「插件随本体重签」这一既有机制的产物 —— 即 SOP 附十九第三节登记的待修项，本批未动它。发布单在发版前按「插件零改动即复用」预期填写，发版实测推翻了该预期，已在此按 release.json 更正",
-    "artifacts": "Release 1.0.55（已发布，2026-12-31T18:59:43Z）：Shijie_Mobile_1.0.55-universal.apk 17377464B（sha256 93047d0c4ac945e0595384043a41aa12629797980d91778d69090365c20b1c2f，runner 9.9.4 构建）、ui-arm64-v8a-v1.0.55.koreplugin 5839073B、ui-armeabi-v7a-v1.0.55.koreplugin 5838755B、其余 10 个标识各两 ABI、versions.json 1807B、release.json 4413B、market-compatibility.json 19965B、mobile-release-state.json 7156B、acceptance.json、SHA256SUMS 3109B"
+    "artifacts": "Release 1.0.55（已发布，2026-12-31T18:59:43Z）：Shijie_Mobile_1.0.55-universal.apk 17377464B（sha256 93047d0c4ac945e0595384043a41aa12629797980d91778d69090365c20b1c2f，runner 9.9.4 构建）、ui-arm64-v8a-v1.0.55.koreplugin 5839073B、ui-armeabi-v7a-v1.0.55.koreplugin 5838755B、其余 10 个标识各两 ABI、versions.json 1807B、release.json 4413B、market-compatibility.json 19965B、mobile-release-state.json 7156B、acceptance.json、SHA256SUMS 3109B；市场仓 market-1.0.55（2026-12-31T19:25:27Z，run 53024941896）"
   },
   "checks": [
     {
@@ -121,6 +121,13 @@
       "expected": "release.yml 非 dry_run 全绿，acceptance 门禁不拦，资产齐全，标签不复用",
       "actual": "run 53021657475 success（19:01–19:28Z，约 27 分钟）：Require acceptance record / Publish release assets / Verify guard material / Verify batch watermark / Upload component release decisions 全 success；Release 1.0.55 生成，资产含 APK 17377464B、22 个 koreplugin、versions.json / release.json / market-compatibility.json / mobile-release-state.json / acceptance.json / SHA256SUMS",
       "pass": true
+    },
+    {
+      "id": "c12",
+      "item": "发布产物真机复验 + 市场闭环",
+      "expected": "下载 Release 里的 APK 校验摘要、覆盖安装、市场收录后本体识别为已安装 1.0.55、插件更新落盘生效",
+      "actual": "下载 Shijie_Mobile_1.0.55-universal.apk 17377464B，sha256 93047d0c… 与 SHA256SUMS 一致；install -r 成功，versionName 1.0.55 / versionCode 1000055；首启 TotalTime 15832ms（Loaded 15 scopes 10659ms，cache hits 0 rebuilt 15，无 ANR）；市场仓 market-1.0.55 由 run 53024941896 发布后，真机市场「共 15 个组件」「本体 已安装 v1.0.55」，可更新 11 项；更新 Python 运行时 →「v1.0.28 已安装完成」，更新界面插件 →「v1.0.55 已安装完成」，重启后插件管理「界面插件 v1.0.55」「9 项可更新」，首页与导航完整，冷启 10814ms（证据 14–22）",
+      "pass": true
     }
   ],
   "known_issues": [
@@ -128,7 +135,10 @@
     "room 2.3.0→2.8.5 的实际运行影响无证据：宿主带 room-runtime 依赖但本轮未观察到运行期调用，数据库文件与 mtime 均未变；如需确证须单开一轮覆盖 Room 使用路径",
     "插件仍随本体强制重签：宿主抬一个版本，11 个插件标识（22 个包）被重打包并抬版本号，插件源码零改动却换了版本 —— 这就是 SOP 附十九第三节「插件版本跟着本体走，待修」的实证，本批未动。要真正实现「插件独立签发」，仍需同时改 versions.json 语义、市场收录口径与 check-consistency.py",
     "本地 gradle 9.6.0 与 runner 9.9.4 编出的 APK 不是同一份二进制：本地 17381560B / 02EB5223…，runner 17377464B / 93047d0c…；两者 versionName/versionCode 相同，真机验收先用本地产物，最终以 runner 产物为准复验",
-    "release.yml 的市场交接是被动式：它只在本仓 Release 写说明，由 Shijie-market 的 sync-from-main（466761238）自取，最迟一小时；本轮为立即验证已手动 dispatch，正常路径仍是等它自己跑"
+    "release.yml 的市场交接是被动式：它只在本仓 Release 写说明，由 Shijie-market 的 sync-from-main（466761238）自取，最迟一小时；本轮为立即验证已手动 dispatch，正常路径仍是等它自己跑",
+    "每次装新本体后的首个冷启都要重暂存全部插件：本地构建版首启 14.0s（触发一次 ANR），发布版首启 15.8s（未触发 ANR），二启即恢复缓存。时长随设备负载浮动，ANR 是否触发也随之为概率事件 —— 根因（校验/暂存不在后台线程）未修，属独立议题",
+    "「插件随本体重签」的用户可见成本：宿主抬一版，市场立刻显示 11 项可更新，用户看到的是「本体只升了 0.53→0.55，却要更新 11 个插件」。这批包里插件代码零改动，更新是重签产物。与上一条同根",
+    "本次发版标签是裸 1.0.55（历史均为 v1.0.55）：dispatch 时手填所致。市场仓原只认 v 前缀，因此首跑误报「未验收（缺 acceptance.json）」；已修主仓 release-metadata.py（自动补 v + 标签版本必须等于 versionName + 5 例单测）与市场仓 sync-from-main（两种形态都认、提示拆开）。本版资产与验收已按裸标签闭环，market-1.0.55 收录正常，后续发版不会再出现"
   ],
-  "notes": "本批口径：把上游「接口面不变 + 机器门禁」搬过来替代 dependabot 白名单 —— 依赖能不能升不由人工判断，由门禁实测（pip 装不装得上、插件包在候选宿主上能不能加载）说话。真机矩阵覆盖 10 项：版本落地、版本可见、旧插件加载、数据保留、市场加载、渲染与播放、冷启耗时、门禁口径、历史回归、发版链一致性；发布链本身由 c11 覆盖。证据目录：C:\\Users\\Administrator\\Doubao\\chats\\2027-01-01\\1.0.55-验收证据\\（01–13 共 13 张）。附：本单在发版前提交，其中 release 段原按「插件零改动即复用」预测填写，发版后按 release.json 实据更正了 changedPlugins / reusedPlugins / why / artifacts 并追加 c11 —— 预测与实测不一致这件事本身，就是「插件随本体重签」机制的暴露。"
+  "notes": "本批口径：把上游「接口面不变 + 机器门禁」搬过来替代 dependabot 白名单 —— 依赖能不能升不由人工判断，由门禁实测（pip 装不装得上、插件包在候选宿主上能不能加载）说话。真机矩阵覆盖 10 项：版本落地、版本可见、旧插件加载、数据保留、市场加载、渲染与播放、冷启耗时、门禁口径、历史回归、发版链一致性；发布链本身由 c11 覆盖，发布产物真机复验与市场闭环由 c12 覆盖。证据目录：C:\\Users\\Administrator\\Doubao\\chats\\2027-01-01\\1.0.55-验收证据\\（01–22 共 22 张）。附：本单在发版前提交，release 段原按「插件零改动即复用」预测填写，发版后按 release.json 实据更正了 changedPlugins / reusedPlugins / why / artifacts，并追加 c11 / c12 —— 预测与实测不一致这件事本身，就是「插件随本体重签」机制的暴露。"
 }
