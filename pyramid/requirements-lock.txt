@@ -13,7 +13,7 @@ cssselect==1.5.0
 idna==3.20
 jsonpath==0.82.2
 lxml==5.3.0
-pycryptodome==3.21.0
+pycryptodome==4.8.1
 pyquery==2.1.0
 requests==2.34.2
 soupsieve==2.10
