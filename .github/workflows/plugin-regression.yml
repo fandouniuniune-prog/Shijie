@@ -40,6 +40,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      # verify-protection.py 要用 cryptography 验包签名；Verify 工作流装了，这里也必须装，
+      # 否则脚本在 import 阶段就死，连清单都列不出来。
+      - name: Install verification dependencies
+        run: python3 -m pip install --upgrade pip cryptography
+
+      - name: Cache downloaded plugin packages
+        # 一轮要下 147MB。包按 tag/name 落在缓存里，size 不符会重下，所以跨轮复用是安全的。
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/upgrade-cache
+          key: upgrade-cache-${{ github.run_id }}
+          restore-keys: |
+            upgrade-cache-
+
       - name: Fetch published host APK
         env:
           HOST_TAG: ${{ inputs.host_tag }}
