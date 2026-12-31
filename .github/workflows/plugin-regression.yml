@@ -47,7 +47,7 @@ jobs:
 
       - name: Cache downloaded plugin packages
         # 一轮要下 147MB。包按 tag/name 落在缓存里，size 不符会重下，所以跨轮复用是安全的。
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/upgrade-cache
           key: upgrade-cache-${{ github.run_id }}
