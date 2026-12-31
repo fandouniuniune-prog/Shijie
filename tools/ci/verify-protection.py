@@ -92,15 +92,16 @@ def missing_symbols(required, provided):
     missing = needed - available
     if not missing:
         return set()
-    if not all(symbol.startswith("C|") for symbol in missing):
-        return missing
     classes = {}
     for symbol in available:
         if symbol.startswith("C|"):
             classes[symbol.rsplit("|", 1)[0]] = symbol
     unresolved = set()
     for symbol in missing:
-        if symbol.count("|") != 4:
+        # The class tolerance is decided per symbol. Deciding it for the whole
+        # batch meant one missing method silently turned every compatible class
+        # reshape into a false failure.
+        if not symbol.startswith("C|") or symbol.count("|") != 4:
             unresolved.add(symbol)
             continue
         offered = classes.get(symbol.rsplit("|", 1)[0])

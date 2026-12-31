@@ -267,6 +267,42 @@ class ProtectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verification.check_plugin_compatibility(plugin, catalog)
 
+    def test_class_tolerance_survives_a_missing_method(self):
+        """A missing method must not stop a compatible class reshape from passing.
+
+        Providers are allowed to gain interfaces. That tolerance used to be
+        decided for the whole batch, so one missing method made every reshaped
+        class look like a missing symbol.
+        """
+        def encode(symbols):
+            buffer = io.BytesIO()
+            with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as stream:
+                stream.write("\n".join(symbols).encode())
+            return base64.b64encode(buffer.getvalue()).decode()
+
+        provided = encode(["C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|Ljava/lang/Iterable;"])
+        required = encode(["C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|",
+                           "M|Lorg/jsoup/select/Elements;->outerHtml()Ljava/lang/String;|1"])
+        missing = verification.missing_symbols(required, provided)
+        self.assertEqual({symbol for symbol in missing if symbol.startswith("C|")}, set())
+        self.assertEqual(len(missing), 1)
+        self.assertTrue(missing.pop().startswith("M|"))
+
+    def test_class_tolerance_still_rejects_dropped_interface(self):
+        def encode(symbols):
+            buffer = io.BytesIO()
+            with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as stream:
+                stream.write("\n".join(symbols).encode())
+            return base64.b64encode(buffer.getvalue()).decode()
+
+        provided = encode(["C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|Ljava/lang/Iterable;"])
+        dropped = encode(["C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|Ljava/lang/Cloneable;"])
+        self.assertTrue(verification.missing_symbols(dropped, provided))
+        absent = encode(["C|Lorg/jsoup/nodes/Absent;|1|Ljava/lang/Object;|"])
+        self.assertTrue(verification.missing_symbols(absent, provided))
+        reshaped_parent = encode(["C|Lorg/jsoup/nodes/Element;|1|Ljava/util/ArrayList;|"])
+        self.assertTrue(verification.missing_symbols(reshaped_parent, provided))
+
 
 if __name__ == "__main__":
     unittest.main()

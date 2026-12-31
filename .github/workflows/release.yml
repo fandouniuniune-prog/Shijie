@@ -318,6 +318,7 @@ jobs:
           python3 tools/ci/test-plugin-inputs.py
           python3 tools/ci/test-plugin-reuse.py
           python3 tools/ci/test-release-metadata.py
+          python3 tools/ci/test-verify-upgrade.py
           # 更新日志按完整 git log 重新生成（本 job 的 checkout 已是 fetch-depth: 0），产物里永远是最新记录
           pwsh -NoProfile -File tools/gen-changelog.ps1
           ./gradlew ':app-mobile:assembleUniversalRelease' --no-daemon --stacktrace --max-workers=2 \
@@ -347,6 +348,13 @@ jobs:
           if expected and actual != expected:
               raise SystemExit(f"Host version must remain {expected}, but the release plan produced {actual}; stopping before publication")
           PY
+          # 历史插件全量回归：新宿主必须还能加载每个插件最老的那一版。
+          # mobile-release.py 的门禁只覆盖「上一版发布集」，覆盖不到更早的老包，
+          # 依赖升级改坏导出面时它们会在用户设备上直接被拒装。
+          host_apk="$(find "$RELEASE_OUTPUT_DIR" -maxdepth 1 -name '*.apk' | head -n 1)"
+          python3 tools/ci/verify-upgrade.py --host "$host_apk" \
+            --cache "$RUNNER_TEMP/upgrade-cache" \
+            --allowlist tools/plugin-api/known-incompatible.json
           python3 tools/ci/mobile-release.py publish --root "$GITHUB_WORKSPACE" \
             --dist "$GITHUB_WORKSPACE/dist" --stage "$RELEASE_OUTPUT_DIR" --published "$RUNNER_TEMP/published-plugins"
           release_dir="$(find dist/releases -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1)"

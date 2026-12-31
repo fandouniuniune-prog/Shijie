@@ -1255,3 +1255,49 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 
 等 coil 发布不绑定 compose 1.13 的版本，或 foundation 把顶层扩展函数的 JVM 签名稳定下来。
 重开前先跑第四节第 1 条那个预检，过了再开分支。
+
+### 七、历史插件全量回归：把纪律变成机器（2026-12-31 落地）
+
+第四节第 3 条把 jsoup 大版本写进了禁区，但 `f07cf077`（B11-A 纯 Java 库安全升级）
+已经把 jsoup 1.14.1 推到 1.24.1，全程没有门禁报错 —— 因为当时没有门禁检查这一层。
+
+**为什么原有门禁拦不住**：`mobile-release.py` 的兼容矩阵只覆盖
+「本次变更的包 + 上一版 baseline 里的插件 + supported-ui 钉子」。
+它保证「上一版发布集」不被打断，对更早的历史包一无所知。
+上游 `verify-upgrade.py:archived_plugins()` 补的正是这一层：从市场 catalog 拉**所有历史版本**，
+少一个就 `Incomplete upgrade inventory`。
+
+**实测（host 1.0.53，28 个包 = 14 插件 × 2 ABI，每插件取市场里最老那一版，共 147MB）**：
+
+| 结果 | 包 |
+|---|---|
+| ok | audio 1.0.28、demo / java / nodeprojects / webpages 1.0.27（各两 ABI） |
+| 断裂 | comic 1.0.16、novel 1.0.16、quickjs 1.0.27（各两 ABI） |
+
+真机在用的 14 个当前版本（1.0.3～1.0.53）全部 ok，事故面只在老包。
+
+**三个缺口，性质不同**：
+
+1. `androidx.compose.material.icons.outlined.StarKt` / `ArrowDropDownKt`
+   —— exports 只保留本地有调用者的图标（300 个 outlined 类），这两个没调用者就被 R8 裁掉。**能补**。
+2. `org.jsoup.select.Elements` 的父类从 `ArrayList` 变成 `Nodes`
+   —— jsoup 升级的硬事实，父类写在字节码里，keep 规则改不回来。**不能补**。
+3. `Elements.outerHtml()` —— 新版 jsoup 已不在 Elements 上声明。**不能补**。
+
+**顺带修掉一个校验器缺陷**：`missing_symbols()` 原文用
+`if not all(symbol.startswith("C|") …): return missing` 决定是否走「类新增接口可容忍」的容错。
+结果是**同批里只要缺一个方法，所有类符号的容错就整体失效**：
+`C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|` 被误报为缺失，
+而它只是多了一个 `Iterable` 接口，按原文注释本就该放行。
+已改为逐符号判定，`test-protection.py` 补两例（容错生效 / 丢接口仍报）。
+
+**落地三件**：
+
+- `tools/ci/verify-upgrade.py`：按 (plugin, abi) 取最老一版逐个验；catalog 里每个插件都必须
+  有包，缺包即失败（防「漏检=通过」）；`classify()` 双向校验白名单。
+- `tools/plugin-api/known-incompatible.json`：只登记补不了的那类（jsoup 两条 × 两 ABI）。
+- `app-mobile/proguard-rules.pro`：补两个图标的 keep，清单只增不删。
+
+**纪律**：能补的导出面缺口一律补进 keep 规则，不要图省事登记白名单；
+白名单只装「宿主侧确实无解」的断裂，并写明原因与引入它的提交。CI 里
+`release.yml` 在 publish 前跑这道门禁，新的断裂直接拦住发布。

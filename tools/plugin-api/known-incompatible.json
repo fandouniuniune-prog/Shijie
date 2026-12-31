@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "purpose": "历史插件在当前宿主上无法加载的既成事实。verify-upgrade.py 双向校验：这里没写的新失败一律拦下，这里写了却已经能加载的条目会要求删除。条目只应记录「宿主侧确实无解」的断裂。能用 keep 规则补回的导出面缺口必须补，不要登记。",
+  "measuredAt": "2026-12-31",
+  "incompatible": [
+    {
+      "plugin": "comic",
+      "abi": "arm64-v8a",
+      "version": "1.0.16",
+      "missing": [
+        "C|Landroidx/compose/material/icons/outlined/ArrowDropDownKt;|1025|Ljava/lang/Object;|",
+        "C|Landroidx/compose/material/icons/outlined/StarKt;|1025|Ljava/lang/Object;|"
+      ],
+      "reason": "宿主只导出本地有调用者的图标（300 个 outlined 类），这两个没有调用者就被 R8 裁掉。试过用 -keep 补：符号确实进了 exports，但被 keep 的类不会经历 R8 的类抽象化，导出成 |17|（public final），而历史包记录的是 |1025|（public abstract），C| 符号按整串比较仍然对不上；-keep,allowoptimization 在 -dontoptimize 下无效。要真正补上只能在宿主里造一个真实可达的图标引用，那等于为一个两年前的老包改产品代码，不做。",
+      "introducedBy": "tools/mobile-protection.gradle:641（按 DEX accessFlags 直取导出符号）+ icons-extended 依赖按使用裁剪"
+    },
+    {
+      "plugin": "comic",
+      "abi": "armeabi-v7a",
+      "version": "1.0.16",
+      "missing": [
+        "C|Landroidx/compose/material/icons/outlined/ArrowDropDownKt;|1025|Ljava/lang/Object;|",
+        "C|Landroidx/compose/material/icons/outlined/StarKt;|1025|Ljava/lang/Object;|"
+      ],
+      "reason": "同 arm64-v8a：图标类缺在 exports，keep 补出的 accessFlags 与历史记录不一致。",
+      "introducedBy": "tools/mobile-protection.gradle:641（按 DEX accessFlags 直取导出符号）+ icons-extended 依赖按使用裁剪"
+    },
+    {
+      "plugin": "novel",
+      "abi": "arm64-v8a",
+      "version": "1.0.16",
+      "missing": [
+        "C|Landroidx/compose/material/icons/outlined/ArrowDropDownKt;|1025|Ljava/lang/Object;|",
+        "C|Landroidx/compose/material/icons/outlined/StarKt;|1025|Ljava/lang/Object;|",
+        "C|Lorg/jsoup/select/Elements;|1|Ljava/util/ArrayList;|"
+      ],
+      "reason": "两类缺口叠加：图标同上；另加 jsoup 1.14.1 -> 1.24.1（f07cf077，B11-A 纯 Java 库安全升级）把 Elements 的父类从 ArrayList 改成 Nodes。父类是字节码里的硬事实，keep 只能保住符号、改不回继承关系。当前 novel 1.0.30 已按新形态编译并通过。",
+      "introducedBy": "f07cf077"
+    },
+    {
+      "plugin": "novel",
+      "abi": "armeabi-v7a",
+      "version": "1.0.16",
+      "missing": [
+        "C|Landroidx/compose/material/icons/outlined/ArrowDropDownKt;|1025|Ljava/lang/Object;|",
+        "C|Landroidx/compose/material/icons/outlined/StarKt;|1025|Ljava/lang/Object;|",
+        "C|Lorg/jsoup/select/Elements;|1|Ljava/util/ArrayList;|"
+      ],
+      "reason": "同 arm64-v8a：图标 accessFlags 不一致 + jsoup 改写了 Elements 的父类。",
+      "introducedBy": "f07cf077"
+    },
+    {
+      "plugin": "quickjs",
+      "abi": "arm64-v8a",
+      "version": "1.0.27",
+      "missing": [
+        "C|Lorg/jsoup/select/Elements;|1|Ljava/util/ArrayList;|",
+        "M|Lorg/jsoup/select/Elements;->outerHtml()Ljava/lang/String;|1"
+      ],
+      "reason": "jsoup 升级后 Elements 的父类从 ArrayList 变成 Nodes，且 outerHtml() 已不在 Elements 上声明。当前 quickjs 1.0.28 不复用这两个符号，1.0.27 代老包仍依赖。",
+      "introducedBy": "f07cf077"
+    },
+    {
+      "plugin": "quickjs",
+      "abi": "armeabi-v7a",
+      "version": "1.0.27",
+      "missing": [
+        "C|Lorg/jsoup/select/Elements;|1|Ljava/util/ArrayList;|",
+        "M|Lorg/jsoup/select/Elements;->outerHtml()Ljava/lang/String;|1"
+      ],
+      "reason": "同 arm64-v8a：jsoup 升级后 Elements 的父类与方法面都变了。",
+      "introducedBy": "f07cf077"
+    }
+  ]
+}
