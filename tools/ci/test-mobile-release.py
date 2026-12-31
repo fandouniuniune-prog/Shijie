@@ -256,6 +256,43 @@ class MobileReleaseVersionTests(unittest.TestCase):
             self.assertEqual(mobile_release.read_json(emitted / "release.json")["files"], [])
 
 
+class ReuseEligibilityTests(unittest.TestCase):
+    """Reuse is decided by inputs, never by whether the host was renumbered."""
+
+    PLUGINS = {"audio/arm64-v8a": {"fingerprint": "drifted-audio"}, "media3/arm64-v8a": {"fingerprint": "drifted-media3"},
+               "ui/arm64-v8a": {"fingerprint": "drifted-ui"}}
+
+    def eligible(self, *, source=("media3",), scope=("audio", "ui"), baseline=None):
+        source_inputs = {f"{key}/arm64-v8a": "now" for key in source}
+        prior_inputs = {f"{key}/arm64-v8a": "now" for key in source}
+        scope_inputs = {f"{key}/arm64-v8a": "now" for key in scope}
+        prior_scopes = {f"{key}/arm64-v8a": "now" for key in scope}
+        return mobile_release.eligible_plugins(self.PLUGINS, source_inputs, prior_inputs, scope_inputs, prior_scopes, baseline)
+
+    def test_unchanged_scope_inputs_allow_reuse_despite_compiler_drift(self):
+        # 1.0.55: Kotlin 2.5 and R8 drift changed every plugin's bytes; nothing else did.
+        self.assertEqual(self.eligible(), set(self.PLUGINS))
+
+    def test_changed_scope_inputs_force_a_rebuild(self):
+        eligible = self.eligible(source=(), scope=())
+        self.assertEqual(eligible, set())
+
+    def test_only_the_touched_plugin_is_rebuilt(self):
+        scope_inputs = {"audio/arm64-v8a": "now", "ui/arm64-v8a": "moved"}
+        prior_scopes = {"audio/arm64-v8a": "now", "ui/arm64-v8a": "before"}
+        eligible = mobile_release.eligible_plugins(self.PLUGINS, {}, {}, scope_inputs, prior_scopes, None)
+        self.assertEqual(eligible, {"audio/arm64-v8a"})
+
+    def test_playback_plugins_keep_their_own_input_rule(self):
+        eligible = self.eligible(scope=("audio",))
+        self.assertEqual(eligible, {"audio/arm64-v8a", "media3/arm64-v8a"})
+
+    def test_identical_bytes_are_still_a_reason_to_reuse(self):
+        baseline = {"plugins": {"ui/arm64-v8a": {"fingerprint": "drifted-ui"}}}
+        eligible = mobile_release.eligible_plugins(self.PLUGINS, {}, {}, {}, {}, baseline)
+        self.assertEqual(eligible, {"ui/arm64-v8a"})
+
+
 class ReleaseVersionSkipTests(unittest.TestCase):
     def test_bump_skips_versions_containing_four(self):
         self.assertEqual(mobile_release.bump("1.0.3"), "1.0.5")

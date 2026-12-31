@@ -255,6 +255,24 @@ def check_installed_ui(verifier, ui, host, *, pinned=False):
                          + "; ".join(details)) from error
 
 
+def eligible_plugins(plugins, source_inputs, prior_inputs, scope_inputs, prior_scopes, baseline=None):
+    """Which published packages may be reused, before the package-level safety checks.
+
+    Three independent reasons, any of which is enough to *try* a reuse (the guard digest,
+    non-dex content, host interface and pinned-UI checks still run afterwards):
+    1. a playback plugin whose own input closure did not change (plugin-inputs-v1);
+    2. any other plugin whose scope inputs did not change (plugin-scope-inputs-v1): R8 and
+       compiler drift alone must not re-seal a plugin the operator did not touch (R23);
+    3. a component whose rebuilt bytes happen to be identical to the published ones.
+    """
+    eligible = {key for key in plugins if key in source_inputs and source_inputs[key] == prior_inputs.get(key)}
+    eligible.update(key for key in plugins if key in scope_inputs and scope_inputs[key] == prior_scopes.get(key))
+    if baseline:
+        eligible.update(key for key, item in plugins.items()
+                        if baseline["plugins"].get(key, {}).get("fingerprint") == item["fingerprint"])
+    return eligible
+
+
 def reuse_context(root, stage, published, baseline, current, protection, plugins, dist):
     inputs = load_tool("plugin-inputs")
     source_inputs = inputs.fingerprint_plugins(root)
@@ -275,16 +293,10 @@ def reuse_context(root, stage, published, baseline, current, protection, plugins
             prior_scopes = {key: value.get("scopeFingerprint") for key, value in baseline["plugins"].items()}
         elif baseline.get("sourceCommit"):
             prior_scopes = scopes.fingerprint_scopes(root, baseline["sourceCommit"])
-    eligible = {key for key in plugins if key in source_inputs and source_inputs[key] == prior_inputs.get(key)}
     # A plugin whose own sources, referenced sources and carried assets did not change is
     # reusable even when this build reshuffled its classes: R8 output drifts with unrelated
     # dependency bumps, and that drift alone must not re-seal (or re-number) a plugin.
-    eligible.update(key for key in plugins if key in scope_inputs and scope_inputs[key] == prior_scopes.get(key))
-    if baseline:
-        # Check the real packages users will keep for every unchanged component,
-        # including their guard binding and dependencies on reused players.
-        eligible.update(key for key, item in plugins.items()
-                        if baseline["plugins"].get(key, {}).get("fingerprint") == item["fingerprint"])
+    eligible = eligible_plugins(plugins, source_inputs, prior_inputs, scope_inputs, prior_scopes, baseline)
     verifier = load_tool("verify-protection")
     for path in load_tool("restore-release-baseline").supported_ui(root, dist, published):
         ui = verifier.verify_plugin_package(path, protection["signerSha256"])
