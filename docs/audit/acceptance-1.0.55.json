@@ -1,0 +1,126 @@
+{
+  "version": "1.0.55",
+  "batch": "宿主依赖升级批次 + CI 门禁加固：glide 5.0.10 / gradle 组 11 项 / codeql-action v4 / okhttp 保持 3.12.11；插件源码零改动",
+  "commit": "main（576bcc0b 起，本单所在提交）",
+  "date": "2027-01-01",
+  "device": "OPPO R11（f8ebca71，root）/ ROM 报 Android 16（API 36）/ arm64-v8a / 1080x1920 竖屏",
+  "build": "本地 assembleUniversalRelease BUILD SUCCESSFUL 8m51s（415 tasks，48 executed，gradle 9.6.0 CLI，详见 plan/构建日志）；APK 17381560B，sha256 02EB52231E464135DB9AFC21EFC3B2AC57C5FE2AB7CEA9AB09F7F53CC629A0C7；runner 侧 9.9.4 构建与产物由 release.yml 产出",
+  "upstream": {
+    "baseline": "363843e2（v1.0.53 基线，sourceCommit）",
+    "followed": [
+      "上游「接口面不变 + 机器门禁」机制：插件包以签名与插件 API 版本为契约，宿主内部实现与三方依赖可独立演进",
+      "上游「插件与本体互不强制同版签发」口径：本批宿主抬版，14 个插件全部复用已发布包，ui 维持 1.0.53"
+    ],
+    "not_followed": [
+      "lxml 6.2.1（Chaquopy 索引无匹配发行版，实测安装失败）",
+      "okhttp 5.x（core 编译期 cannot find symbol，DnsOverHttps 内嵌副本失配）",
+      "coil 3.7.0（硬绑 compose 1.13，钉住的 ui 会缺符号）",
+      "ujson 6.1.0 / cachetools 8.0.5（Chaquopy 17 只收 --only-binary，门禁实测判红）",
+      "room 2.8.5 之外的 compose / lifecycle 连带升级（同组符号风险，未纳入本批）"
+    ]
+  },
+  "scope": {
+    "changed": [
+      "依赖：glide 5.0.10（PR #34）、gradle 组 11 项 room 2.8.5 / appcompat 1.8.0 / media 1.8.0 / xstream / eventbus / palette / ktor 3.4.5 / annotation 1.11.0 / dkplayer-ui 3.3.7 / gradle-wrapper 9.9.4（PR #40）、codeql-action v4（PR #20）",
+      "CI 门禁：Verify 增跑 test-verify-upgrade.py（此前只在 release.yml 里，推 main 验不到）；新增 plugin-regression.yml（拉已发布 APK 验历史插件全量回归）；release.yml 补 GITHUB_TOKEN、download() 加重试",
+      "docs：SOP 附十九新增第八节「合并依赖 PR 的判据」、更正「内联门禁没跑过」的错误说法；dependency-interface-matrix 补 lxml/okhttp/glide 三行；雷区清单 R13 补 lxml 6.2.1 实证",
+      "dependabot.yml：新增 coil3 ≥3.7、okhttp ≥5 两条上限（附证据与解禁条件）；pip 段不加白名单，改由门禁实测拦截",
+      "app-mobile/build.gradle versionName 1.0.54→1.0.55（按 bump() 口径跳过含数字 4 的版本）；tools/plugin-api/versions.json hostVersion 同步 1.0.55"
+    ],
+    "deliberately_not_done": [
+      "插件源码零改动 → 14 个插件版本号一律不动，ui 维持 1.0.53，全部复用已发布包（插件不随本体强制签发）",
+      "未把 dependabot 的 gradle 段整体关停（上游无 dependabot.yml），保留上限式拦截",
+      "未动 room 2.8.5 的实际使用路径验证：宿主带 room-runtime 依赖但本轮未观察到运行期使用，只确认升级不破启动与页面渲染"
+    ],
+    "adaptations": [
+      "本地无法拉取 gradle 9.9.4（services.gradle.org 超时），因此本地 APK 由 9.6.0 编出；9.9.4 的构建由 CI 预检 run 53012450854 覆盖，两者任务口径一致",
+      "lxml 在 lock 中钉回 5.3.0：pyramid 的 install 为裸名，冲突来自 lock 的 constraint，非源码问题"
+    ]
+  },
+  "release": {
+    "changedHostContent": true,
+    "changedPlugins": "无（ui 维持 1.0.53，其余 13 项不动）",
+    "reusedPlugins": "audio / comic / demo / ijk / java / media3 / node / novel / nodeprojects / python / quickjs / webpages / zhuiju / ui（14 项全部复用已发布包）",
+    "why": "本批只动宿主依赖与 CI 门禁，插件源码零改动。按既定口径「没加功能不升版本号」，插件一律不重签，uphold 插件与本体解耦签发；宿主 dex 因依赖升级而变化，故抬本体版本号。",
+    "artifacts": "本地：Shijie_Mobile_release-universal.apk 17381560B / sha256 02EB52231E464135DB9AFC21EFC3B2AC57C5FE2AB7CEA9AB09F7F53CC629A0C7（9.6.0 编译，已装机验收）。runner 产物（APK + versions.json / release.json / market-compatibility.json / mobile-release-state.json / SHA256SUMS）由 release.yml 生成，本单提交时尚未发布"
+  },
+  "checks": [
+    {
+      "id": "c1",
+      "item": "本地构建通过且版本号落地",
+      "expected": "assembleUniversalRelease 成功，versionName 1.0.55 / versionCode 1000055，versions.json hostVersion 同步",
+      "actual": "BUILD SUCCESSFUL 8m51s（415 tasks）；APK 17381560B；安装后 dumpsys 显示 versionName=1.0.55 versionCode=1000055；check-consistency.py 11 组断言通过",
+      "pass": true
+    },
+    {
+      "id": "c2",
+      "item": "版本号在界面可见",
+      "expected": "设置「更新日志」「关于 视界」与插件管理本体卡片均显示 v1.0.55",
+      "actual": "设置底部「更新日志 v1.0.55」「关于 视界 v1.0.55」；插件管理「本体 v1.0.55 · arm64-v8a」「14 项运行中」（证据 07 / 12）",
+      "pass": true
+    },
+    {
+      "id": "c3",
+      "item": "接口面不变的实证：新宿主加载旧插件",
+      "expected": "14 个 1.0.53 时代插件包在 1.0.55 宿主上全部加载，ui 1.0.53 正常出界面",
+      "actual": "运行环境自检：已加载 audio,comic,demo,host,ijk,java,media3,node,nodeprojects,novel,python,quickjs,ui,webpages,zhuiju（15 个 scope 全绿），安装包 14 个，ABI arm64-v8a；插件管理「界面插件 v1.0.53」正常渲染首页/设置/播放界面（证据 09 / 12）",
+      "pass": true
+    },
+    {
+      "id": "c4",
+      "item": "升级不丢数据",
+      "expected": "覆盖安装后接口配置、当前使用源、市场缓存、数据库均保留",
+      "actual": "接口配置四条齐全：vsj1（当前使用，Node.js 接口）/ CatV3 / cat9280 / 猫源V3；koreplay.v3.db 94208B 保留，升级后无 Room/SQLite 异常日志；plugins 目录 14 项完好（证据 10）",
+      "pass": true
+    },
+    {
+      "id": "c5",
+      "item": "插件市场加载与本体现状识别",
+      "expected": "市场照常拉取全部组件，本体卡片识别为已安装 v1.0.55",
+      "actual": "插件市场「共 15 个组件」，本体卡片「已安装 v1.0.55」，Python 运行时「已安装 v1.0.27」正常列出（证据 13）",
+      "pass": true
+    },
+    {
+      "id": "c6",
+      "item": "被依赖升级触及的渲染与播放路径",
+      "expected": "glide 5 图片渲染正常；dkplayer-ui 3.3.7 + media3 1.0.27 能起播",
+      "actual": "首页海报墙与详情页剧照全部正常渲染；详情页选集「枪版」起播成功，画面 864×360、进度 00:19/2:20:04、无播放器崩溃日志（证据 02 / 11）",
+      "pass": true
+    },
+    {
+      "id": "c7",
+      "item": "升级后首次冷启的启动耗时",
+      "expected": "插件缓存重建完成后，稳态冷启回到 10s 以内",
+      "actual": "首次冷启触发插件重暂存（Validated 14 plugins 4199ms、Loaded 15 scopes 14039ms、cache hits 0）并出现一次 ANR；二次冷启缓存命中（Loaded 4749ms，cache hits 15 rebuilt 0）；稳态冷启三次 TotalTime 8801 / 8792 / 9463 ms，均无 ANR",
+      "pass": true
+    },
+    {
+      "id": "c8",
+      "item": "依赖门禁口径与实测一致",
+      "expected": "被拦截的依赖在门禁上确实判红，被放行的在真机上确实可用",
+      "actual": "ujson 6.1.0（run 53009803770）、cachetools 8.0.5（53009790145）被 Verify 判红并与本地解析一致 → 关闭 PR；okhttp 5.5.1 预检 53009971262 红在 core 编译 → 关闭并设 ≥5 上限；glide 5.0.10 预检 53009965952 绿 → 合并后真机图片正常（c6）；gradle 组 11 项预检 53012450854 绿 → 合并后 main Verify 53015342109 success",
+      "pass": true
+    },
+    {
+      "id": "c9",
+      "item": "历史插件全量回归（插件没动也要证明没断）",
+      "expected": "runner 拉已发布 v1.0.53 APK 加载 28 个历史插件包，零新增断裂、零白名单过期",
+      "actual": "plugin-regression run 52991979948：28 包 / 146.9MB，22 项通过 + 6 项已知（白名单），0 条 DOWNLOAD-FAIL；缓存复跑 52992369716 结果完全一致（25s）",
+      "pass": true
+    },
+    {
+      "id": "c10",
+      "item": "发版链一致性",
+      "expected": "versionName 与 versions.json hostVersion 相等，一致性脚本通过，验收单存在",
+      "actual": "app-mobile/build.gradle versionName '1.0.55' 与 tools/plugin-api/versions.json hostVersion 1.0.55 相等；python tools\\ci\\check-consistency.py 通过（11 组断言）；本单 docs/audit/acceptance-1.0.55.json 已就位，release.yml 会拷成 acceptance.json 随包发布",
+      "pass": true
+    }
+  ],
+  "known_issues": [
+    "升级后首次冷启 ANR（一次性）：覆盖安装后首启需要重暂存 15 个插件（Validated 4199ms + Loaded 14039ms，cache hits 0），超过系统启动阈值触发 ANR in com.freeplay.mobile（栈停在 MainActivity.onCreate → EdgeToEdge.enable → inflateTransition），ANR 文件 /data/anr/anr_2027-01-01-02-43-58-269。二次起缓存命中即恢复（4749ms），稳态冷启 8.8–9.5s。结构性修法（把插件校验/暂存移出主线程或加首启进度页）未在本批实施，属独立议题",
+    "room 2.3.0→2.8.5 的实际运行影响无证据：宿主带 room-runtime 依赖但本轮未观察到运行期调用，数据库文件与 mtime 均未变；如需确证须单开一轮覆盖 Room 使用路径",
+    "runner 侧 1.0.55 产物与正式发布未执行：本单只覆盖本地构建 + 真机验收 + 门禁一致性；release.yml 的正式发布（非 dry_run）与市场仓收录待发布动作",
+    "本地 gradle 9.6.0 与 runner 9.9.4 版本不同，本地 APK 不是最终发布产物；接口面与依赖解析已由预检 run 覆盖，但二进制非同一份"
+  ],
+  "notes": "本批口径：把上游「接口面不变 + 机器门禁」搬过来替代 dependabot 白名单 —— 依赖能不能升不由人工判断，由门禁实测（pip 装不装得上、插件包在候选宿主上能不能加载）说话。真机矩阵覆盖 10 项：版本落地、版本可见、旧插件加载、数据保留、市场加载、渲染与播放、冷启耗时、门禁口径、历史回归、发版链一致性。证据目录：C:\\Users\\Administrator\\Doubao\\chats\\2027-01-01\\1.0.55-验收证据\\（01–13 共 13 张）。"
+}
