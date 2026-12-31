@@ -1240,16 +1240,41 @@ media3 1.0.6、quickjs 1.0.2、zhuiju 1.0.7。
 全量重编，全部算变更。上游同理（换 kotlin/compose 同样会全量重出），只是它没有这套分账表，
 靠人手工判断。
 
-一个必须知道的口径差：**只有播放器四类有「输入指纹」复用机制**（`plugin-inputs.py` 的
-`player-inputs-v1`）。ui、扩展、python/node 没有这层，它们要复用只能靠重建产物与已发布包**逐字节相同**
-（`reuse_context` 里 `baseline["plugins"][key]["fingerprint"] == item["fingerprint"]` 这条）。
-换句话说：换一次 Kotlin，这些组件必然全量重发，这是机制决定的，不是有人手滑。
+一个必须知道的口径差（**已于 2026-12-31 晚补上，见 3.1**）：那时**只有播放器四类有「输入指纹」复用机制**
+（`plugin-inputs.py` 的 `player-inputs-v1`）。ui、扩展、python/node 没有这层，它们要复用只能靠重建产物与
+已发布包**逐字节相同**（`reuse_context` 里 `baseline["plugins"][key]["fingerprint"] == item["fingerprint"]`）。
+也就是说：换一次 Kotlin，这些组件必然全量重发，那是由机制决定的，不是有人手滑。
 
 要判断「这次到底该发几个插件」，别看版本号，看 `build/mobile-release-plan.json`：
 
-- `pluginDecisions`：只出现播放器那 8 条 = 只有它们走复用；
+- `pluginDecisions`：出现 `unchanged-inputs-compatible-published-package` 的 = 走复用（播放器与 scope 走同一个判定串，
+  分账依据看它是从 `sourceInputs` 还是 `scopeInputs` 进来的）；
 - `changedPlugins`：真正会发出去的包；
 - `ignoredBuildDrift`：重建字节变了但仍按原样复用旧包的（会单独列出来，值为空说明没有漂移）。
+
+#### 3.1 补齐：`plugin-scope-inputs-v1`（2026-12-31 落地）
+
+`tools/ci/plugin-scope-inputs.py` 把「输入指纹」从播放器扩到**全部非播放器 scope**
+（ui / node / java / quickjs / python / 七个扩展），判据与 `plugin-inputs.py` 同构，只是播种方式不同：
+
+- **播种**：按 `SealMobileApk.classCapability` 的类归属规则，把仓库源文件判给 scope，而不是判给
+  「谁 import 了播放器」。`scope_of()` 就是 `classCapability` 的 Python 镜像（host 名单逐条抄，
+  改 `mobile-protection.gradle` 的归属规则必须同步改它）。
+- **闭包深度 = 1 跳**：插件自己的源文件 + 它们**直接**引用的仓库源文件。再远的不算——那些类运行时从别的插件
+  加载，不会编译进本插件的 dex。播放器仍沿用全链闭包（它们的 dex 会内联多层级常量）。
+- **载体文件**：`assets/**`（chaquopy→python、js→quickjs、nodejs→node、其余→ui）与
+  `jniLibs/**` 的 `libnode*/libpython*/libchaquopy*/libquickjs*`，以及 `pyramid/`、`quickjs/` 的
+  `build.gradle` 与 `requirements-lock.txt`。**`app-mobile/build.gradle` 永不算输入**（它带 versionCode）。
+- **判定**：`eligible` 现在 = 播放器输入指纹相同 ∪ scope 输入指纹相同 ∪ 内容指纹相同。三者的安全闸不变：
+  guard 摘要、非 DEX 内容、host 接口兼容性、`check_installed_ui(pinned=True)` 都照旧逐条跑。
+
+由此得到的性质，正是上游的口径：**本体抬版本、插件源码与载体没动 → 一个插件都不重签、不抬号**；
+插件自己的源或它直接引用的契约类变了 → 只有它重建。R8/Kotlin 换版本造成的字节漂移**不再**算插件变更。
+
+实测（2026-12-31 本机，基线 `9baf3ece`）：24 个 scope 指纹里只有 `node/*`、`ui/*` 变，且变因是
+`CapabilityBootstrap.java` 被这两个插件直接引用——真实共享代码变更，不是版本号带出来的。
+`tools/ci/test-plugin-scope-inputs.py` 13 例全通过，其中 `test_host_only_changes_do_not_touch_any_plugin`
+就是这条性质的钉子。
 
 ### 四、硬约束（三条，当作依赖升级的准入条件）
 

@@ -245,9 +245,9 @@ public final class CapabilityBootstrap {
             dropMissingExtensions(candidates, extensions);
             android.util.Log.i("CapabilityBootstrap", "Validated " + candidates.size() + " plugins in "
                     + (validated - started) + " ms, pair checks " + (android.os.SystemClock.elapsedRealtime() - validated) + " ms");
-            // A cache hit costs a stamp check; a miss (first launch, plugin or host update) decrypts and
-            // splits the plugin once. Both are independent per plugin, so they run in parallel, while the
-            // attach step below stays sequential: the class loader is only touched from the main thread.
+            // A cache hit costs a stamp check; a miss (first launch, or this plugin's own update) decrypts
+            // and splits the plugin once. Both are independent per plugin, so they run in parallel, while
+            // the attach step below stays sequential: the class loader is only touched from the main thread.
             final String stagedAbi = abi;
             Map<String, java.util.concurrent.Future<Staged>> stagingTasks = new LinkedHashMap<>();
             java.util.concurrent.ExecutorService stagingPool = java.util.concurrent.Executors.newFixedThreadPool(
@@ -266,8 +266,15 @@ public final class CapabilityBootstrap {
                         JSONObject plugin = pluginManifest.getJSONObject("payload");
                         String plainHash = plugin.getString("plainSha256");
                         if (!plainHash.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid plugin digest");
+                        // A plugin cache belongs to the plugin package, never to the APK that happened to be
+                        // installed when it was built: a host update that leaves this package byte-identical
+                        // must not decrypt and split it again (雷区清单 R22). Everything that can change what
+                        // the payload means is already in the signed manifest above — its digest covers the
+                        // plugin version, the guard binding, the host interface this package was sealed
+                        // against and every payload file digest — plus the key generation and the package's
+                        // own size/mtime on disk.
                         String fingerprint = id + "|" + stagedAbi + "|" + plainHash + "|" + hex(sha(manifestBytes)) + "|"
-                                + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + apkIdentity + "|" + keyId;
+                                + pluginFile.length() + ":" + pluginFile.lastModified() + "|" + keyId;
                         Staged staged = loadCache(context, cacheDir, id, stagedAbi, fingerprint, nativeDir);
                         if (staged == null) {
                             staged = buildPluginCache(context, cacheRoot, cacheDir, nativeDir, id, stagedAbi, keyId, fingerprint,

@@ -332,6 +332,7 @@ jobs:
           python3 tools/ci/test-protection.py
           python3 tools/ci/test-mobile-release.py
           python3 tools/ci/test-plugin-inputs.py
+          python3 tools/ci/test-plugin-scope-inputs.py
           python3 tools/ci/test-plugin-reuse.py
           python3 tools/ci/test-release-metadata.py
           python3 tools/ci/test-verify-upgrade.py

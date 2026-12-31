@@ -33,6 +33,8 @@ jobs:
       - name: Plugin API contracts and resource ids
         run: |
           python3 tools/ci/test-plugin-inputs.py
+          # 非播放器 scope（ui/扩展/python/node/...）的输入指纹：本体抬版本不该让它们重签（雷区清单 R23）
+          python3 tools/ci/test-plugin-scope-inputs.py
           python3 tools/ci/test-plugin-reuse.py
 
       - name: New plugin scaffold

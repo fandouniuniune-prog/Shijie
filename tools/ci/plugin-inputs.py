@@ -115,7 +115,8 @@ def source_owner(package, name):
     return None
 
 
-def source_closures(snapshot):
+def source_graph(snapshot):
+    """Parse every repository source into (package, declarations, code) plus a dependency graph."""
     paths = sorted(path for path in snapshot.paths if SOURCE.search(path))
     snapshot.preload(paths)
     sources, type_paths, packages = {}, {}, {}
@@ -150,16 +151,36 @@ def source_closures(snapshot):
         for token in set(re.findall(r"\b[A-Z_$][\w$]*\b", code)):
             dependencies.update(type_paths.get(package + "." + token, ()))
         graph[path] = dependencies
+    return sources, graph
+
+
+def closure(graph, seeds, depth=None):
+    """Every source reachable from the seeds by the dependency graph above.
+
+    depth=None follows the whole chain, which is what a playback plugin needs: its dex
+    inlines constants from every file it reaches. depth=1 keeps only the files the seeds
+    name directly, which is what the scope plugins need: anything further away is loaded
+    from another plugin at runtime, so its implementation does not compile into this one.
+    """
+    selected = set(seeds)
+    pending = [(path, 0) for path in selected]
+    while pending:
+        current, level = pending.pop()
+        if depth is not None and level >= depth:
+            continue
+        for dependency in graph[current] - selected:
+            selected.add(dependency)
+            pending.append((dependency, level + 1))
+    return selected
+
+
+def source_closures(snapshot):
+    sources, graph = source_graph(snapshot)
     closures = {}
     for player in PLAYERS:
         selected = {path for path, (package, names, _) in sources.items()
                     if any(source_owner(package, name) == player for name in names)}
-        pending = list(selected)
-        while pending:
-            for dependency in graph[pending.pop()] - selected:
-                selected.add(dependency)
-                pending.append(dependency)
-        closures[player] = selected
+        closures[player] = closure(graph, selected)
     return closures
 
 

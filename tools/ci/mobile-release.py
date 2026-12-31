@@ -258,7 +258,10 @@ def check_installed_ui(verifier, ui, host, *, pinned=False):
 def reuse_context(root, stage, published, baseline, current, protection, plugins, dist):
     inputs = load_tool("plugin-inputs")
     source_inputs = inputs.fingerprint_plugins(root)
+    scopes = load_tool("plugin-scope-inputs")
+    scope_inputs = scopes.fingerprint_scopes(root)
     prior_inputs = {}
+    prior_scopes = {}
     if baseline:
         if baseline.get("sourceFingerprintScheme") == inputs.INPUT_SCHEME:
             prior_inputs = {key: value.get("sourceFingerprint") for key, value in baseline["plugins"].items()}
@@ -268,7 +271,15 @@ def reuse_context(root, stage, published, baseline, current, protection, plugins
             prior_inputs = inputs.fingerprint_plugins(root, baseline["sourceCommit"])
         else:
             raise ValueError("Published baseline has no source commit; restore it from its release tag")
+        if baseline.get("scopeFingerprintScheme") == scopes.INPUT_SCHEME:
+            prior_scopes = {key: value.get("scopeFingerprint") for key, value in baseline["plugins"].items()}
+        elif baseline.get("sourceCommit"):
+            prior_scopes = scopes.fingerprint_scopes(root, baseline["sourceCommit"])
     eligible = {key for key in plugins if key in source_inputs and source_inputs[key] == prior_inputs.get(key)}
+    # A plugin whose own sources, referenced sources and carried assets did not change is
+    # reusable even when this build reshuffled its classes: R8 output drifts with unrelated
+    # dependency bumps, and that drift alone must not re-seal (or re-number) a plugin.
+    eligible.update(key for key in plugins if key in scope_inputs and scope_inputs[key] == prior_scopes.get(key))
     if baseline:
         # Check the real packages users will keep for every unchanged component,
         # including their guard binding and dependencies on reused players.
@@ -313,10 +324,12 @@ def reuse_context(root, stage, published, baseline, current, protection, plugins
             except ValueError:
                 eligible.discard(key)
     reused, decisions = load_tool("plugin-reuse").select_plugins(protection, candidates, old, eligible, verifier)
-    for key in source_inputs.keys() & plugins.keys():
-        decisions.setdefault(key, "initial-release" if not baseline else "plugin-inputs-changed")
+    for key in (source_inputs.keys() | scope_inputs.keys()) & plugins.keys():
+        if key not in decisions:
+            decisions[key] = "initial-release" if not baseline else "plugin-inputs-changed"
     source_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     return {"sourceFingerprintScheme": inputs.INPUT_SCHEME, "sourceInputs": source_inputs,
+            "scopeFingerprintScheme": scopes.INPUT_SCHEME, "scopeInputs": scope_inputs,
             "sourceCommit": source_commit, "reusedPlugins": reused, "pluginDecisions": decisions,
             "requiredPluginUpdates": sorted(eligible - set(reused)),
             "ignoredBuildDrift": [key for key in reused if plugins[key]["fingerprint"] != baseline["plugins"][key]["fingerprint"]]}
@@ -508,6 +521,11 @@ def publish(args):
         for key, fingerprint in plan_data["sourceInputs"].items():
             if key in state["plugins"]:
                 state["plugins"][key]["sourceFingerprint"] = fingerprint
+    if "scopeInputs" in plan_data:
+        state["scopeFingerprintScheme"] = plan_data["scopeFingerprintScheme"]
+        for key, fingerprint in plan_data["scopeInputs"].items():
+            if key in state["plugins"]:
+                state["plugins"][key]["scopeFingerprint"] = fingerprint
     write_json(baseline_dir / "state.json", state)
     state_asset = release / "mobile-release-state.json"
     write_json(state_asset, {"versions": versions, "baseline": state})
