@@ -85,7 +85,7 @@ dependencies {
     // ImgUtil 依赖 AutoSizeUtils
     api 'me.jessyan:autosize:1.2.1'
 
-    api 'com.squareup.okhttp3:okhttp:3.12.11'
+    api 'com.squareup.okhttp3:okhttp:5.5.1'
     api 'com.squareup.okio:okio:2.8.0'
     api 'com.google.code.gson:gson:2.10.1'
     api 'com.squareup.picasso:picasso:2.71828'
