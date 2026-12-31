@@ -99,6 +99,11 @@ updates:
     # pip/setuptools。装不进去的升级会当场红在 PR 上，而不是等到发版时炸在
     # :pyramid:installUniversalReleasePythonRequirements。
     # 上游压根不接 Dependabot，靠的就是"接口规矩 + 门禁"这套逻辑，这条对齐它。
+    # 2026-12-31 的实测上限（chaquo.com/pypi-13.1，别写成 ignore，留着当参考）：
+    #   ujson 5.11.0、cachetools 7.2.8、lxml 5.3.0、pycryptodome 3.21.0。
+    # 若 PR 抬过高过这些，门禁会红；关闭 PR 并在评论里写明"需 Chaquopy 与索引一起升"。
+    # 同日三种真实结果都出现过：ujson 6.1.0 红（53009803770）、cachetools 8.0.5 红
+    # （53009790145）、lxml 6.2.1 被误合后 main 红（回退 a53ae40c）。
 
   - package-ecosystem: "github-actions"
     directory: "/"
