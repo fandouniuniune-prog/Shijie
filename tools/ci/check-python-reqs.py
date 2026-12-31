@@ -106,7 +106,9 @@ def build_local_wheels(python, pinned, roots, wheel_dir):
         if result.returncode != 0:
             print(result.stdout[-2000:])
             print(result.stderr[-2000:])
-            raise SystemExit(f"cannot build {requirement} into {wheel_dir}")
+            raise SystemExit(f"cannot build {requirement} into {wheel_dir}\n"
+                             "（--no-build-isolation 需要本机已有 setuptools；CI 里由 "
+                             "'Install verification dependencies' 钉成与 release.yml 同版）")
 
 
 def summarise_failure(stdout, stderr):

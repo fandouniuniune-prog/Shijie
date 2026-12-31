@@ -23,7 +23,12 @@ jobs:
           python-version: "3.12"
 
       - name: Install verification dependencies
-        run: python3 -m pip install --upgrade pip cryptography
+        # pip / setuptools 钉成与 release.yml 相同的版本：jsonpath 的 wheel 要用它现打
+        # （--no-build-isolation），而「Python 依赖装不装得上」这个问题也该由构建时那一版
+        # pip 回答，否则门禁和构建可能给出不同答案。
+        run: >-
+          python3 -m pip install --disable-pip-version-check --no-input
+          'pip==26.2' 'setuptools==84.1.0' cryptography
 
       - name: Plugin API contracts and resource ids
         run: |
