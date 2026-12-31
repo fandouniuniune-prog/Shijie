@@ -364,6 +364,32 @@ def check_pyramid_pins() -> None:
             fail(f"pyramid 版本两处不一致：build.gradle 是 {name}=={version}，锁文件是 {name}=={have}")
 
 
+def check_dependabot_pip() -> None:
+    """dependabot 的 pip 段不许再设 ignore：判据在门禁，不在白名单。
+
+    2026-12-31 之前那里挡着 cachetools>=8 / cssselect>=1.6 / pyquery>=2.2 / ujson>=5.12，
+    每一条都是某次升级把构建卡死之后补的。ignore 只能挡住已知的那几次，新冒出来的
+    同类升级照样漏（ujson 就是这样：先挡 6.1.0，实测 5.12/5.13 同样装不进去）。
+    现在由 tools/ci/check-python-reqs.py 在 Verify 里当场判定，这里只负责不让
+    ignore 悄悄长回来——否则等于把门禁又绕开了。
+    """
+    text = read(ROOT / ".github" / "dependabot.yml")
+    blocks = re.split(r"(?m)^\s*-\s*package-ecosystem:", text)
+    pip_blocks = [block for block in blocks[1:] if block.lstrip().startswith('"pip"') or block.lstrip().startswith("pip")]
+    if not pip_blocks:
+        fail("dependabot.yml 里找不到 pip 生态那一段")
+        return
+    for block in pip_blocks:
+        for line in block.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            if stripped.startswith("ignore:") or stripped.startswith("- dependency-name:"):
+                fail("dependabot.yml 的 pip 段又设了 ignore：Python 依赖能不能装由 "
+                     "tools/ci/check-python-reqs.py 判定，不要用白名单绕开")
+                break
+
+
 def main() -> int:
     check_versions()
     check_trakt()
@@ -372,13 +398,14 @@ def main() -> int:
     check_native_libs()
     check_release_inputs()
     check_pyramid_pins()
+    check_dependabot_pip()
     check_acceptance_gate()
     if problems:
         print("一致性检查未通过：", file=sys.stderr)
         for item in problems:
             print(f"  - {item}", file=sys.stderr)
         return 1
-    print("一致性检查通过（版本 / Trakt 回调 / 市场地址 / 包名 / 固定 guard / 原生库归档 / 发布开关 / 发布前置 / pyramid 版本 / 验收单门禁）")
+    print("一致性检查通过（版本 / Trakt 回调 / 市场地址 / 包名 / 固定 guard / 原生库归档 / 发布开关 / 发布前置 / pyramid 版本 / dependabot pip 无白名单 / 验收单门禁）")
     return 0
 
 

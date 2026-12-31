@@ -82,30 +82,16 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: "chore"
-    ignore:
-      # pyramid 的依赖是打进 APK 的：Chaquopy 里的解释器固定在 Python 3.10，
-      # 因此凡是要 3.11+ 的版本都装不进去。2026-12-25 就是 cachetools 8.0.5
-      # （Requires-Python >=3.11）把 release.yml 直接卡在
-      # :pyramid:installUniversalReleasePythonRequirements 上。
-      # 这条 ignore 只是挡住已知的那一类；新出现的同类升级仍然只有真跑一次
-      # assembleUniversalRelease 才能发现（unit test 不解析依赖）。
-      - dependency-name: "cachetools"
-        versions: [">=8"]
-      # cssselect 1.6.0 也要求 Python 3.11+（1.5.0 是最后一个 3.10 能装的），
-      # 而 pyquery 2.1.0 要求 cssselect>=1.5.0 —— 只有 1.5.0 这一个解。
-      - dependency-name: "cssselect"
-        versions: [">=1.6"]
-      - dependency-name: "pyquery"
-        versions: [">=2.2"]
-      # ujson 6.1.0（2026-12-29 #16）：Chaquopy 的包源里根本没有对应发行版，
-      # pip 直接报 "no matching distributions available for your environment: ujson"，
-      # assembleUniversalRelease 在 :pyramid:installUniversalReleasePythonRequirements 失败。
-      # 已合过又回退（Revert "chore: bump ujson ... (#16)"），等上游 Chaquopy 收录再说。
-      # 2026-12-31 复核：不只 6.x，5.12.0 和 5.13.0 同样装不进去（#22 合入后
-      # 构建立刻断在同一步，实测 5.12.0 也 ResolutionImpossible）。Chaquo 镜像对
-      # Python 3.10 只收录到 5.11.0，所以上限必须下移到 5.12，否则这条 ignore 形同虚设。
-      - dependency-name: "ujson"
-        versions: [">=5.12"]
+    # 这里故意不再设 ignore。
+    # 2026-12-31 之前这里挡着 cachetools>=8、cssselect>=1.6、pyquery>=2.2、ujson>=5.12，
+    # 每一条都是"某次升级把构建卡死"之后补上的：Chaquopy 的解释器钉在 Python 3.10，
+    # 包源（chaquo.com/pypi-13.1）里没有对应发行版，pip 直接 ResolutionImpossible。
+    # 问题是这类 ignore 只能挡住**已知**的那几次，新出现的同类升级照样漏。
+    # 现在判据交给门禁：tools/ci/check-python-reqs.py 进 Verify，对每个 ABI 跑一次
+    # `pip install --dry-run --platform android_<minSdk>_<abi>`，与 release.yml 同版
+    # pip/setuptools。装不进去的升级会当场红在 PR 上，而不是等到发版时炸在
+    # :pyramid:installUniversalReleasePythonRequirements。
+    # 上游压根不接 Dependabot，靠的就是"接口规矩 + 门禁"这套逻辑，这条对齐它。
 
   - package-ecosystem: "github-actions"
     directory: "/"

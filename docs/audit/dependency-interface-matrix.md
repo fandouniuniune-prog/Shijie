@@ -56,10 +56,30 @@
    等于换了个判定器，绿灯不代表构建会过。`--no-build-isolation` 打 `jsonpath` wheel
    还需 `setuptools`，缺了会在 import 阶段直接崩（首跑 25s 挂在这里）。
 
-## 待评估
+## 已实测（别再当"未评估"重查一遍）
+
+- **kotlinx-coroutines**：`1.11.0` 删掉 `ReceiveChannel$DefaultImpls` /
+  `SendChannel$DefaultImpls` / `BuildersKt.runBlocking$default`，钉子的 ui 1.0.8 一直在用。
+  实测（2026-12-31）：只把 ktor 3.1.0→3.6.3（它要求 coroutines 1.11.0），
+  `check-supported-ui.py` 立刻报 **6 missing**；回退 ktor（coroutines 回 1.10.1）重建即 PASS。
+  **这条比 ktor 更根本**：任何库把 coroutines 抬到 1.11 都会踩，所以上限写死在 `1.10.x`。
+- **io.ktor:ktor-client-android**：可用上限 **3.4.x**。3.5.4 起要求 coroutines 1.11.0，
+  3.1.0=1.10.1、3.3.0=1.10.2 都在安全区。
+- **dev.chrisbanes.haze**：2.1.0 起重写玻璃光学模型（`depth` → `OpticalSizeValue<Float>`、
+  `blurRadius` → `OpticalSizeValue<Dp>`、`optics()` 改 DSL），宿主 `RfwGlass.kt` /
+  `NavGlassSurface.kt` 编不过；2.3.0 还把 compose 顶到 1.13。上限 `2.1`，可用只有 2.0.1。
+- **compose-bom / material3 / coil3**：见本文件上方矩阵；1.0.55 那次
+  （Release run `52951368455`）就是被 `check_installed_ui(pinned=True)` 拦下的，
+  `Host upgrade breaks released UI 1.0.8: 15 missing`，其中三条指名
+  `CornerBasedShape` / `SolidColor` / `org/jsoup/nodes/Element`。
+
+## 仍待单独验证
 
 - `androidx.activity` / `androidx.lifecycle`：haze 2.1+ 会要求 activity 1.13.0、
-  lifecycle-runtime-compose 2.11.0，与当前是否相容未单独验证。
-- `org.jsoup:jsoup`：core 声明 1.24.1。ktor 3.6.3 那次预检同时报了一个
-  `jsoup.nodes.Element` 缺失，机制未单独定位（回退 ktor 后消失），
-  该依赖目前没有独立 dependabot 条目。
+  lifecycle-runtime-compose 2.11.0。haze 已被钉在上限，这项暂时不阻塞；真要放开 haze
+  必须先单独验这一组。
+- `org.jsoup:jsoup` 目前**没有**独立的 dependabot 条目，靠 `core/build.gradle` 手钉 1.24.1。
+  已知事实：1.24.1 把 `Elements` 的父类从 `ArrayList` 改成 `Nodes`，历史包记录的
+  `C|Lorg/jsoup/nodes/Element;|1|Lorg/jsoup/nodes/Node;|` 串对不上就断裂。
+  注意这是**另一件事**：`jsoup.nodes.Element` 那次缺失是随 ktor 3.6.3 一起报出来的，
+  回退 ktor 后消失，机制仍未单独定位 —— 别把它和 Elements 父类那条混成一条。
